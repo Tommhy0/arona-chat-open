@@ -59,7 +59,7 @@ This document contains a comprehensive, exhaustive reference of all environment 
 * **Default**: `null`
 * **Example**: `You are Arona, the main AI assistant operating SCHALE Terminal. Keep answers concise.`
 * **Values**: Any text string
-* **Description**: A custom system prompt prefix injected at the very front of every conversation's system prompt.
+* **Description**: A nonempty custom system prompt that replaces the built-in Arona persona, unless the database has a nonempty `system_prompt_setting`. The runtime still appends date/time and the applicable profile nickname. The built-in prompt is maintained in `backend/src/prompts/arona.ts`; see [docs/ARONA_PERSONA.md](docs/ARONA_PERSONA.md).
 * **Used By**:
   - `buildInjectedSystemPrompt` function in `backend/src/backend-utils.ts`
 
