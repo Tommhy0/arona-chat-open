@@ -26,6 +26,7 @@ const shot = async (page: Page, label: string) => {
 
 const viewports = [
   { width: 1440, height: 900 },
+  { width: 960, height: 760 },
   { width: 390, height: 844 },
   { width: 320, height: 640 },
 ];
@@ -79,20 +80,53 @@ for (const viewport of viewports) {
     // Zero horizontal overflow
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(viewport.width);
 
-    // Dock sits strictly below composer, every button >= 44px, and action mode has NO ::after underline
+    // Dock sits strictly below composer, every button >= 44px, icons spaced comfortably without overlapping clock, and NO ::after underline
     const dockBox = await page.locator('.ba-float-dock[data-ba-dock="actions"]').boundingBox();
+    const clockSlotBox = await page.locator(".arona-dock-clock-slot").boundingBox();
     const composerBox = await page.locator(".arona-composer").boundingBox();
     expect(dockBox!.y).toBeGreaterThanOrEqual(composerBox!.y + composerBox!.height - 6);
+    const buttonBoxes: Array<{ x: number; y: number; width: number; height: number }> = [];
     for (const btn of await dockButtons.all()) {
       const box = await btn.boundingBox();
       expect(box!.width).toBeGreaterThanOrEqual(44);
       expect(box!.height).toBeGreaterThanOrEqual(44);
+      buttonBoxes.push(box!);
       const afterContent = await btn.evaluate((el) => getComputedStyle(el, "::after").content);
       expect(afterContent).toBe("none");
     }
 
+    // Verify adjacent dock buttons never overlap and maintain uniform relaxed center-to-center spacing
+    const centerGaps: number[] = [];
+    for (let i = 0; i < buttonBoxes.length - 1; i += 1) {
+      expect(buttonBoxes[i].x + buttonBoxes[i].width).toBeLessThanOrEqual(buttonBoxes[i + 1].x + 1);
+      const c1 = buttonBoxes[i].x + buttonBoxes[i].width / 2;
+      const c2 = buttonBoxes[i + 1].x + buttonBoxes[i + 1].width / 2;
+      centerGaps.push(c2 - c1);
+    }
+    expect(Math.max(...centerGaps) - Math.min(...centerGaps)).toBeLessThanOrEqual(3);
+    if (viewport.width === 1440) {
+      for (const gap of centerGaps) {
+        expect(gap).toBeGreaterThanOrEqual(112);
+        expect(gap).toBeLessThanOrEqual(140);
+      }
+    } else if (viewport.width === 960) {
+      for (const gap of centerGaps) {
+        expect(gap).toBeGreaterThanOrEqual(92);
+        expect(gap).toBeLessThanOrEqual(124);
+      }
+    } else {
+      for (const gap of centerGaps) {
+        expect(gap).toBeGreaterThanOrEqual(44);
+      }
+    }
+
+    // Last dock icon never collides with far-right clock slot or HH:mm text
+    const lastBtnBox = buttonBoxes[buttonBoxes.length - 1];
+    expect(lastBtnBox.x + lastBtnBox.width).toBeLessThanOrEqual(clockSlotBox!.x + 1);
+    expect(lastBtnBox.x + lastBtnBox.width).toBeLessThanOrEqual(clockBox!.x - 4);
+
     // 5. Floating frosted-glass sidebar does NOT intersect the full-width bottom dock
-    if (viewport.width >= 1024) {
+    if (viewport.width >= 1080) {
       const sidebarBox = await page.locator(".arona-sidebar").boundingBox();
       expect(sidebarBox).not.toBeNull();
       expect(sidebarBox!.y + sidebarBox!.height).toBeLessThanOrEqual(dockBarBox!.y + 1);

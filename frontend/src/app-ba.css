@@ -1966,10 +1966,10 @@ body,
   min-width: 0;
 }
 
-.arona-float-dock {
+.arona-float-dock[data-ba-dock="actions"] {
   width: max-content;
   max-width: 100%;
-  padding-inline: 8px;
+  padding-inline: clamp(8px, 1vw, 14px);
 }
 
 /* Prevent double-stacked plate: the full-width .arona-dock-bar::before carries the unified textured plate */
@@ -1977,10 +1977,11 @@ body,
   display: none !important;
 }
 
-.arona-float-dock > button {
-  min-width: 78px;
+.arona-float-dock[data-ba-dock="actions"] > button {
+  flex: 0 0 auto;
+  min-width: clamp(96px, 9vw, 128px);
   min-height: 54px;
-  padding: 0 6px 8px;
+  padding: 0 10px 8px;
 }
 
 .arona-float-dock :is(svg, img) {
@@ -3023,13 +3024,15 @@ body,
     display: none;
   }
 
-  .arona-float-dock {
+  .arona-float-dock[data-ba-dock="actions"] {
     flex: 1;
+    width: auto;
     min-width: 0;
     padding-inline: 2px;
   }
 
-  .arona-float-dock > button {
+  .arona-float-dock[data-ba-dock="actions"] > button {
+    flex: 1 1 0;
     min-width: 48px;
     min-height: 48px;
     padding: 0 2px 6px;
@@ -3194,7 +3197,7 @@ body,
     height: calc(100dvh - 0.8rem);
   }
 
-  .arona-float-dock > button {
+  .arona-float-dock[data-ba-dock="actions"] > button {
     min-width: 44px;
     font-size: 11px;
   }
@@ -3232,7 +3235,7 @@ body,
     padding-inline: 0.25rem;
   }
 
-  .arona-float-dock > button {
+  .arona-float-dock[data-ba-dock="actions"] > button {
     min-width: 44px;
     font-size: 10.5px;
     padding: 0 1px 5px;
