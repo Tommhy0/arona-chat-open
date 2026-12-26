@@ -1,0 +1,28 @@
+{
+  "models": [
+    {
+      "id": "provider-a",
+      "label": "Provider A",
+      "baseUrl": "https://api.example.invalid/v1",
+      "model": "replace-with-model-id",
+      "apiKeyEnv": "ARONA_EVAL_MODEL_A_KEY",
+      "options": {"temperature": 0.2, "max_tokens": 900}
+    },
+    {
+      "id": "local",
+      "label": "Local OpenAI-compatible",
+      "baseUrl": "http://127.0.0.1:11434/v1",
+      "model": "replace-with-local-model-id",
+      "allowNoKey": true,
+      "options": {"temperature": 0.2, "max_tokens": 900}
+    }
+  ],
+  "judge": {
+    "id": "reviewer",
+    "label": "Independent judge",
+    "baseUrl": "https://judge.example.invalid/v1",
+    "model": "replace-with-judge-model-id",
+    "apiKeyEnv": "ARONA_EVAL_JUDGE_KEY",
+    "options": {"temperature": 0, "max_tokens": 1800}
+  }
+}

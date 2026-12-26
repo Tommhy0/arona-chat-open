@@ -48,3 +48,12 @@ mkdir -p tmp
 npx --no-install esbuild tests/unit/arona_prompt.test.ts --bundle --platform=node --format=cjs --outfile=tmp/arona-prompt.test.cjs
 node --test tmp/arona-prompt.test.cjs
 ```
+
+### Automated A/B evaluation / 自动化对话评测
+
+The independent [Arona Persona Lab](../tools/persona-eval/README.md) converts all 12 review cases into synthetic multi-turn dialogues, runs paired old/new prompts against configured models, and offers weighted rubric scoring with an optional blinded judge plus deterministic checks. It produces a local HTML report and JSON data. The offline fixture demonstration and simulated-transport tests are clearly labeled and do **not** establish live model behavior. Run the real benchmark only with explicit configuration and your own environment-variable credentials.
+
+```sh
+node tools/persona-eval/run.mjs --mock --out tmp/persona-demo
+node --test tools/persona-eval/evaluate.test.mjs
+```
