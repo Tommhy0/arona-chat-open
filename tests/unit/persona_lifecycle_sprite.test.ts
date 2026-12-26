@@ -19,6 +19,7 @@ import {
   type PersonaVisualMode,
 } from "../../frontend/src/utils/personaAssets";
 import {
+  computePatrolKinematics,
   createInitialIdleState,
   getIdleActionCopy,
   interruptIdleAction,
@@ -356,12 +357,13 @@ test("personaIdleScheduler enforces persona scope, cooldowns, mutex, click wakeu
     seenArona.add(picked.definition.kind);
     aronaState = startIdleAction(aronaState, picked.definition.kind, clock, () => 0.5);
   }
+  assert.ok(seenArona.has("patrol"));
   assert.ok(seenArona.has("nap"));
   assert.ok(seenArona.has("milk"));
   assert.ok(seenArona.has("duo"));
   assert.ok(seenArona.has("teleport"));
 
-  // Plana eligible actions never include Arona-only nap/milk/stroll
+  // Plana eligible actions never include Arona-only patrol/nap/milk/stroll
   let planaState = createInitialIdleState("plana", 1000);
   const seenPlana = new Set<string>();
   clock = 1000;
@@ -369,13 +371,34 @@ test("personaIdleScheduler enforces persona scope, cooldowns, mutex, click wakeu
     clock += 60_000;
     const picked = selectNextIdleAction(planaState, clock, () => ((i * 29) % 100) / 100);
     assert.ok(picked);
-    assert.ok(!["nap", "milk", "stroll", "angry", "startled"].includes(picked.definition.kind));
+    assert.ok(!["patrol", "nap", "milk", "stroll", "angry", "startled"].includes(picked.definition.kind));
     seenPlana.add(picked.definition.kind);
     planaState = startIdleAction(planaState, picked.definition.kind, clock, () => 0.5);
   }
   assert.ok(seenPlana.has("sit"));
   assert.ok(seenPlana.has("duo"));
   assert.ok(seenPlana.has("teleport"));
+
+  // Patrol kinematics: starts at stationX, runs right to maxX, reverses left, and returns smoothly to stationX
+  const kStart = computePatrolKinematics(0, 6000, 0.06, 0.72);
+  const kOut = computePatrolKinematics(1500, 6000, 0.06, 0.72);
+  const kPeak = computePatrolKinematics(3000, 6000, 0.06, 0.72);
+  const kBack = computePatrolKinematics(4500, 6000, 0.06, 0.72);
+  const kEnd = computePatrolKinematics(6000, 6000, 0.06, 0.72);
+  assert.equal(kStart.x, 0.06);
+  assert.equal(kStart.facing, "right");
+  assert.equal(kOut.facing, "right");
+  assert.ok(kOut.x > 0.3 && kOut.x < 0.5);
+  assert.ok(Math.abs(kPeak.x - 0.72) < 0.01);
+  assert.equal(kBack.facing, "left");
+  assert.ok(kBack.x > 0.3 && kBack.x < 0.5);
+  assert.equal(kEnd.x, 0.06);
+
+  // Patrol immediately interrupts when user types/sends
+  const patrolling = startIdleAction(createInitialIdleState("arona", 8000), "patrol", 8000);
+  assert.equal(patrolling.action, "patrol");
+  assert.ok(getIdleActionCopy("arona", "patrol")?.badge);
+  assert.equal(interruptIdleAction(patrolling, "arona", 9000).action, "none");
 
   // Click/tap nap -> startled wakeup only works for sleeping Arona
   const napping = startIdleAction(createInitialIdleState("arona", 5000), "nap", 5000);

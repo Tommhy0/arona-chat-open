@@ -17,6 +17,7 @@ const BottomDock = lazy(() => import("./components/BottomDock").then((m) => ({ d
 const BtwDrawer = lazy(() => import("./components/BtwDrawer").then((m) => ({ default: m.BtwDrawer })));
 const ChatInputArea = lazy(() => import("./components/ChatInputArea").then((m) => ({ default: m.ChatInputArea })));
 const ChatSession = lazy(() => import("./components/ChatSession").then((m) => ({ default: m.ChatSession })));
+const DailyView = lazy(() => import("./components/DailyView").then((m) => ({ default: m.DailyView })));
 const AttachmentLibraryPanel = lazy(() =>
   import("./components/AttachmentLibraryPanel").then((m) => ({ default: m.AttachmentLibraryPanel })),
 );
@@ -56,6 +57,7 @@ function App() {
   const [bootComplete, setBootComplete] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(() => window.matchMedia("(min-width: 1080px)").matches);
+  const [dailyOpen, setDailyOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [attachmentLibraryOpen, setAttachmentLibraryOpen] = useState(false);
@@ -143,6 +145,7 @@ function App() {
     loadMoreSessions,
     selectSession,
     clearSession,
+    sendMessage,
     refreshProfile,
     updateProfile,
     uploadAvatar,
@@ -250,6 +253,7 @@ function App() {
       logout: state.logout,
       selectSession: state.selectSession,
       clearSession: state.clearSession,
+      sendMessage: state.sendMessage,
       refreshProfile: state.refreshProfile,
       updateProfile: state.updateProfile,
       uploadAvatar: state.uploadAvatar,
@@ -530,11 +534,20 @@ function App() {
 
   const triggerNewSession = useCallback(() => {
     clearSession();
+    setDailyOpen(false);
     setMenuSessionId(null);
     if (window.matchMedia("(max-width: 1079px)").matches) {
       setSidebarOpen(false);
     }
   }, [clearSession]);
+
+  const handleStartDailyTask = useCallback(
+    (prompt: string) => {
+      setDailyOpen(false);
+      void sendMessage(prompt);
+    },
+    [sendMessage],
+  );
 
   // Global Ctrl/Cmd + K shortcut for New Chat
   useEffect(() => {
@@ -691,11 +704,14 @@ function App() {
     );
   }
 
-  const activeSessionTitle = sessions.find((session) => session.id === sessionId)?.title || "新对话";
+  const activeSessionTitle = dailyOpen
+    ? "日常任务板"
+    : sessions.find((session) => session.id === sessionId)?.title || "新对话";
   const activeWorkspaceName = workspaces.find((workspace) => workspace.id === activeWorkspaceId)?.name || "默认工作区";
+  const uiMode = profile?.ui_mode === "classic" ? "classic" : "interactive";
 
   return (
-    <div data-persona={selectedPersona} data-ba-effects="3" className={shellClassName}>
+    <div data-persona={selectedPersona} data-ui-mode={uiMode} data-ba-effects="3" className={shellClassName}>
       <BaUpstreamClickBridge enabled />
 
       {previewMode ? (
@@ -771,6 +787,7 @@ function App() {
                           aria-current={session.id === sessionId ? "page" : undefined}
                           onClick={() => {
                             setMenuSessionId(null);
+                            setDailyOpen(false);
                             void selectSession(session.id);
                             if (window.matchMedia("(max-width: 1079px)").matches) {
                               setSidebarOpen(false);
@@ -918,9 +935,20 @@ function App() {
 
           <Suspense fallback={<div className="arona-chat-loading"><span className="ba-spinner" /></div>}>
             <div className={`arona-main-body${btwOpen ? " is-btw-open" : ""}`}>
-              <section aria-label="对话工作区" className="arona-chat-shell">
-                <ChatSession />
-                <ChatInputArea />
+              <section aria-label={dailyOpen ? "日常任务工作区" : "对话工作区"} className="arona-chat-shell">
+                {dailyOpen ? (
+                  <DailyView
+                    persona={selectedPersona}
+                    sending={sendingMessage}
+                    onClose={() => setDailyOpen(false)}
+                    onStartTask={handleStartDailyTask}
+                  />
+                ) : (
+                  <>
+                    <ChatSession />
+                    <ChatInputArea />
+                  </>
+                )}
               </section>
               <BtwDrawer />
             </div>
@@ -932,10 +960,12 @@ function App() {
       <Suspense fallback={null}>
         <BottomDock
           sidebarOpen={sidebarOpen}
+          dailyOpen={dailyOpen}
           btwOpen={btwOpen}
           btwBadgeCount={btwMessages.length}
           onToggleSidebar={() => setSidebarOpen((current) => !current)}
           onNewSession={triggerNewSession}
+          onToggleDaily={() => setDailyOpen((current) => !current)}
           onOpenLibrary={openLibraryModal}
           onOpenAttachments={openAttachmentsModal}
           onToggleBtw={toggleBtw}

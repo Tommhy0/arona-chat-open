@@ -37,6 +37,27 @@ import {
   isPreviewAvailable,
 } from "../useStore";
 
+const PREVIEW_UI_MODE_STORAGE_KEY = "arona-chat.preview-ui-mode";
+
+const readPreviewUiMode = (): "interactive" | "classic" => {
+  if (typeof window === "undefined") return "interactive";
+  try {
+    const raw = window.sessionStorage.getItem(PREVIEW_UI_MODE_STORAGE_KEY);
+    return raw === "classic" ? "classic" : "interactive";
+  } catch {
+    return "interactive";
+  }
+};
+
+const writePreviewUiMode = (mode: "interactive" | "classic" | undefined) => {
+  if (typeof window === "undefined" || (mode !== "interactive" && mode !== "classic")) return;
+  try {
+    window.sessionStorage.setItem(PREVIEW_UI_MODE_STORAGE_KEY, mode);
+  } catch {
+    // ignore storage errors
+  }
+};
+
 export interface AuthSliceState {
   authReady: boolean;
   authLoading: boolean;
@@ -200,8 +221,8 @@ export const createAuthSlice: StateCreator<Store, [], [], AuthSlice> = (set, get
         backendBuildHash: "preview",
         backendBuildTime: "",
         instanceId: "preview-user",
-        schemaVersion: 20,
-        profile: { ...PREVIEW_MOCK_PROFILE, updated_at: Date.now() },
+        schemaVersion: 30,
+        profile: { ...PREVIEW_MOCK_PROFILE, ui_mode: readPreviewUiMode(), updated_at: Date.now() },
         sessions: mockSessions,
         models: PREVIEW_MOCK_MODELS,
         usage: PREVIEW_MOCK_USAGE,
@@ -478,8 +499,8 @@ export const createAuthSlice: StateCreator<Store, [], [], AuthSlice> = (set, get
       backendBuildHash: "preview",
       backendBuildTime: "",
       instanceId: "preview-user",
-      schemaVersion: 20,
-      profile: { ...PREVIEW_MOCK_PROFILE, updated_at: Date.now() },
+      schemaVersion: 30,
+      profile: { ...PREVIEW_MOCK_PROFILE, ui_mode: readPreviewUiMode(), updated_at: Date.now() },
       sessions: mockSessions,
       models: PREVIEW_MOCK_MODELS,
       usage: PREVIEW_MOCK_USAGE,
@@ -518,6 +539,7 @@ export const createAuthSlice: StateCreator<Store, [], [], AuthSlice> = (set, get
   logout: () => {
     localStorage.removeItem(TOKEN_STORAGE_KEY);
     sessionStorage.removeItem(PREVIEW_MODE_STORAGE_KEY);
+    sessionStorage.removeItem(PREVIEW_UI_MODE_STORAGE_KEY);
     previewSessionMessages.clear();
     set({
       authenticated: false,
@@ -580,6 +602,9 @@ export const createAuthSlice: StateCreator<Store, [], [], AuthSlice> = (set, get
 
   updateProfile: async (payload) => {
     if (get().previewMode) {
+      if (payload.ui_mode === "interactive" || payload.ui_mode === "classic") {
+        writePreviewUiMode(payload.ui_mode);
+      }
       set((state) => ({ profile: state.profile ? { ...state.profile, ...payload } : null }));
       return;
     }

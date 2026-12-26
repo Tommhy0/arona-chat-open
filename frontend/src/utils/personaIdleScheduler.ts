@@ -2,6 +2,7 @@ import type { ExplicitPersona } from "./personaAssets";
 
 export type IdleActionKind =
   | "none"
+  | "patrol"
   | "nap"
   | "startled"
   | "milk"
@@ -27,9 +28,18 @@ export interface IdleActionDefinition {
 
 export const IDLE_ACTION_DEFINITIONS: readonly IdleActionDefinition[] = [
   {
+    kind: "patrol",
+    personas: ["arona"],
+    weight: 26,
+    minDurationMs: 6000,
+    maxDurationMs: 8800,
+    cooldownMs: 18000,
+    mutexGroup: "move",
+  },
+  {
     kind: "nap",
     personas: ["arona"],
-    weight: 28,
+    weight: 26,
     minDurationMs: 9500,
     maxDurationMs: 14500,
     cooldownMs: 26000,
@@ -38,7 +48,7 @@ export const IDLE_ACTION_DEFINITIONS: readonly IdleActionDefinition[] = [
   {
     kind: "milk",
     personas: ["arona"],
-    weight: 24,
+    weight: 22,
     minDurationMs: 5600,
     maxDurationMs: 7800,
     cooldownMs: 22000,
@@ -47,7 +57,7 @@ export const IDLE_ACTION_DEFINITIONS: readonly IdleActionDefinition[] = [
   {
     kind: "greeting",
     personas: ["arona", "plana"],
-    weight: 16,
+    weight: 14,
     minDurationMs: 2200,
     maxDurationMs: 3200,
     cooldownMs: 18000,
@@ -56,10 +66,10 @@ export const IDLE_ACTION_DEFINITIONS: readonly IdleActionDefinition[] = [
   {
     kind: "stroll",
     personas: ["arona"],
-    weight: 14,
+    weight: 6,
     minDurationMs: 3200,
     maxDurationMs: 4600,
-    cooldownMs: 20000,
+    cooldownMs: 22000,
     mutexGroup: "move",
   },
   {
@@ -185,7 +195,7 @@ export function selectNextIdleAction(
   const durT = Math.max(0, Math.min(0.9999, rng()));
   const durationMs = Math.round(chosen.minDurationMs + durT * (chosen.maxDurationMs - chosen.minDurationMs));
   const nextSlot =
-    chosen.kind === "teleport" || chosen.kind === "stroll"
+    chosen.kind === "teleport" || chosen.kind === "stroll" || chosen.kind === "patrol"
       ? pickDifferentSlot(state.slot, rng)
       : chosen.kind === "duo"
         ? "center"
@@ -206,7 +216,7 @@ export function startIdleAction(
   const durT = Math.max(0, Math.min(0.9999, rng()));
   const durationMs = Math.round(def.minDurationMs + durT * (def.maxDurationMs - def.minDurationMs));
   const nextSlot =
-    kind === "teleport" || kind === "stroll"
+    kind === "teleport" || kind === "stroll" || kind === "patrol"
       ? pickDifferentSlot(state.slot, rng)
       : kind === "duo"
         ? "center"
@@ -275,6 +285,69 @@ export function interruptIdleAction(
   };
 }
 
+export interface PatrolKinematics {
+  /** Normalized runway X coordinate in [0..1] */
+  x: number;
+  /** Current horizontal running facing direction matching runningRight / runningLeft frames */
+  facing: "right" | "left";
+}
+
+function easeLegProgress(u: number): number {
+  const t = Math.max(0, Math.min(1, u));
+  // Smooth 10% ease-in/out at turnaround ends, steady stride velocity across the middle 80%
+  const edge = 0.1;
+  const linearSpan = 1 - 2 * edge;
+  const norm = edge + linearSpan; // area normalization so slope is C1-continuous
+  if (t < edge) {
+    return (t * t) / (2 * edge * norm);
+  }
+  if (t > 1 - edge) {
+    const r = 1 - t;
+    return 1 - (r * r) / (2 * edge * norm);
+  }
+  return (edge / 2 + (t - edge)) / norm;
+}
+
+/**
+ * Pure kinematics for Arona's back-and-forth running patrol across the safe runway above the composer.
+ * Starts at `stationX`, runs right (`runningRight`) to `maxX`, reverses cleanly (`runningLeft`) back
+ * to `stationX` across 1-2 full round trips so she always arrives naturally back at her station.
+ */
+export function computePatrolKinematics(
+  elapsedMs: number,
+  durationMs: number,
+  stationX: number,
+  maxX: number,
+): PatrolKinematics {
+  const safeDuration = Math.max(1000, durationMs);
+  const safeStart = Math.max(0, Math.min(1, stationX));
+  const safeEnd = Math.max(safeStart + 0.08, Math.min(1, maxX));
+  const clampedElapsed = Math.max(0, Math.min(safeDuration, elapsedMs));
+
+  const laps = safeDuration >= 7600 ? 2 : 1;
+  const overallProgress = clampedElapsed / safeDuration;
+  const lapPhase = (overallProgress * laps) % 1;
+
+  // At exact completion (overallProgress >= 1), settle neatly back at stationX
+  if (overallProgress >= 0.999) {
+    return { x: safeStart, facing: "left" };
+  }
+
+  if (lapPhase < 0.5) {
+    const legT = easeLegProgress(lapPhase * 2);
+    return {
+      x: safeStart + (safeEnd - safeStart) * legT,
+      facing: "right",
+    };
+  }
+
+  const legT = easeLegProgress((lapPhase - 0.5) * 2);
+  return {
+    x: safeEnd - (safeEnd - safeStart) * legT,
+    facing: "left",
+  };
+}
+
 export interface IdleActionCopy {
   badge: string;
   caption: string;
@@ -285,6 +358,11 @@ export function getIdleActionCopy(persona: ExplicitPersona, action: IdleActionKi
   if (action === "none") return null;
   if (persona === "arona") {
     switch (action) {
+      case "patrol":
+        return {
+          badge: "安全区巡逻",
+          caption: "阿罗娜正在对话框上方开心跑来跑去",
+        };
       case "nap":
         return {
           badge: "偷偷打盹中…",

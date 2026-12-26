@@ -360,15 +360,32 @@ test("desktop local server supports auth, provider test, file upload, OpenAI/Ant
     const usageJson = (await usageRes.json()) as any;
     assert.equal(usageJson.summary.total_tokens, 300);
 
-    // 8. Profile persona_idle_actions_enabled persists cleanly across restart
+    // 8. Profile persona_idle_actions_enabled & ui_mode persist cleanly across restart (invalid ui_mode ignored)
+    const initialProfRes = await fetch(`${desktop.url}/api/profile`, { headers: authHeaders });
+    const initialProfJson = (await initialProfRes.json()) as any;
+    assert.equal(initialProfJson.profile.ui_mode, "interactive");
+
     const putProf = await fetch(`${desktop.url}/api/profile`, {
       method: "PUT",
       headers: authHeaders,
-      body: JSON.stringify({ persona_idle_actions_enabled: false }),
+      body: JSON.stringify({ persona_idle_actions_enabled: false, ui_mode: "classic" }),
     });
     assert.equal(putProf.status, 200);
     const putProfJson = (await putProf.json()) as any;
     assert.equal(putProfJson.profile.persona_idle_actions_enabled, false);
+    assert.equal(putProfJson.profile.ui_mode, "classic");
+
+    // Invalid ui_mode must be ignored cleanly without clobbering saved preference
+    await fetch(`${desktop.url}/api/profile`, {
+      method: "PUT",
+      headers: authHeaders,
+      body: JSON.stringify({ ui_mode: "invalid-mode" }),
+    });
+    await desktop.close();
+    desktop = await startLocalServer({ dataDir, frontendDir, authToken: token, version: "1.0.0" });
+    const reloadedProfJson = (await (await fetch(`${desktop.url}/api/profile`, { headers: authHeaders })).json()) as any;
+    assert.equal(reloadedProfJson.profile.persona_idle_actions_enabled, false);
+    assert.equal(reloadedProfJson.profile.ui_mode, "classic");
 
     // 9. Add a second turn in sess-1, then FORK from turn 1 assistant reply:
     //    - Must copy ONLY turn 1 (2 messages) including attachment reference

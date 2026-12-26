@@ -289,13 +289,14 @@ function buildSystemPrompt(persona: ChatPersona | undefined, timezone: string, u
 function createInitialState(): DesktopState {
   const now = Date.now();
   return {
-    schema_version: 29,
+    schema_version: 30,
     profile: {
       username: "老师",
       avatar_key: null,
       avatar_url: null,
       dynamic_background: true,
       theme: "ethereal-light",
+      ui_mode: "interactive",
       arona_bubble_style: "border",
       ethereal_streaming_style: "buffered",
       send_shortcut: "ctrl_enter",
@@ -1087,6 +1088,9 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
           ...(typeof body.dynamic_background === "boolean" ? { dynamic_background: body.dynamic_background } : {}),
           ...(body.theme === "standard" || body.theme === "ethereal-light" || body.theme === "ethereal-dark"
             ? { theme: body.theme }
+            : {}),
+          ...(body.ui_mode === "interactive" || body.ui_mode === "classic"
+            ? { ui_mode: body.ui_mode }
             : {}),
           ...(body.arona_bubble_style === "none" || body.arona_bubble_style === "border"
             ? { arona_bubble_style: body.arona_bubble_style }

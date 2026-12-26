@@ -61,4 +61,16 @@
     <path d="M33 32h14M33 38h9" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round"/>
     <path d="M32 24h8" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" opacity=".88"/>
   </symbol>
+
+  <!-- 日常任务 (Daily Tasks) -->
+  <symbol id="dock-daily" viewBox="0 0 64 64">
+    <ellipse cx="32" cy="57" rx="18" ry="3.2" fill="#2D4C72" opacity=".16"/>
+    <rect x="11" y="13" width="42" height="39" rx="7" fill="url(#aronaDockPaper)" stroke="#467A99" stroke-width="2.4" stroke-linejoin="round"/>
+    <path d="M11 20a7 7 0 0 1 7-7h28a7 7 0 0 1 7 7v5H11v-5z" fill="url(#aronaDockSky)" stroke="#467A99" stroke-width="2.4" stroke-linejoin="round"/>
+    <path d="M21 9v7M43 9v7" stroke="#467A99" stroke-width="3" stroke-linecap="round"/>
+    <path d="M18 33l3.2 3.2L27 30.5" fill="none" stroke="#36B7ED" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M31 33.5h15M19 43h14" stroke="#467A99" stroke-width="2.4" stroke-linecap="round"/>
+    <path d="M44 37.5l1.6 3.2 3.6.5-2.6 2.5.6 3.5-3.2-1.7-3.2 1.7.6-3.5-2.6-2.5 3.6-.5z" fill="#FFEE5A" stroke="#467A99" stroke-width="1.5" stroke-linejoin="round"/>
+    <path d="M26 18h12" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" opacity=".85"/>
+  </symbol>
 </svg>

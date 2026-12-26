@@ -568,6 +568,7 @@ app.put("/api/profile", async (c) => {
     avatar_key?: string | null;
     dynamic_background?: boolean;
     theme?: "standard" | "ethereal-light" | "ethereal-dark";
+    ui_mode?: "interactive" | "classic";
     arona_bubble_style?: "none" | "border";
     ethereal_streaming_style?: "typewriter" | "buffered";
     send_shortcut?: "ctrl_enter" | "enter";
@@ -613,16 +614,21 @@ app.put("/api/profile", async (c) => {
     body.persona_idle_actions_enabled === undefined
       ? (currentProfile.persona_idle_actions_enabled ?? true)
       : Boolean(body.persona_idle_actions_enabled);
+  const nextUiMode =
+    body.ui_mode === "interactive" || body.ui_mode === "classic"
+      ? body.ui_mode
+      : (currentProfile.ui_mode === "classic" ? "classic" : "interactive");
 
   await c.env.D1_DB
     .prepare(
-      "UPDATE profiles SET username = ?, avatar_key = ?, avatar_url_cache = NULL, avatar_url_cache_expires_at = NULL, dynamic_background = ?, theme = ?, arona_bubble_style = ?, ethereal_streaming_style = ?, send_shortcut = ?, conversation_library_enabled = ?, persona_idle_actions_enabled = ?, updated_at = ? WHERE user_id = ?",
+      "UPDATE profiles SET username = ?, avatar_key = ?, avatar_url_cache = NULL, avatar_url_cache_expires_at = NULL, dynamic_background = ?, theme = ?, ui_mode = ?, arona_bubble_style = ?, ethereal_streaming_style = ?, send_shortcut = ?, conversation_library_enabled = ?, persona_idle_actions_enabled = ?, updated_at = ? WHERE user_id = ?",
     )
     .bind(
       username,
       nextAvatarKey,
       nextDynamicBackground ? 1 : 0,
       nextTheme,
+      nextUiMode,
       nextAronaBubbleStyle,
       nextEtherealStreamingStyle,
       nextSendShortcut,

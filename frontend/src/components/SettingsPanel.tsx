@@ -5,6 +5,7 @@ import {
   type AiModel,
   type AiProvider,
   type AiProviderProtocol,
+  type AppUiMode,
   type ChatGenerationSettings,
   type LogLevel,
   type ModelOption,
@@ -52,6 +53,7 @@ type ProfileUpdatePayload = {
   avatar_key?: string | null;
   dynamic_background?: boolean;
   theme?: "standard" | "ethereal-light" | "ethereal-dark";
+  ui_mode?: AppUiMode;
   arona_bubble_style?: "none" | "border";
   ethereal_streaming_style?: "typewriter" | "buffered";
   send_shortcut?: "ctrl_enter" | "enter";
@@ -170,7 +172,7 @@ const PROTOCOL_BADGE_LABEL: Record<string, string> = {
 
 const TAB_SUBTITLES: Record<SettingsTab, string> = {
   profile: "管理个人资料、发送快捷键、时区与工作区",
-  appearance: "切换主题配色、消息边框与几何背景动效",
+  appearance: "切换大互动版 / 原版界面模式、主题配色、消息边框与角色动作",
   model: "切换当前对话模型、自动命名模型、推理强度、预算与联网搜索",
   providers: "一键预设主流大模型 API 密钥，测试连通性并拉取模型",
   users: "管理员权限委派、每日限额与全员调用概览",
@@ -564,6 +566,7 @@ export const SettingsPanel = ({
   };
 
   const currentTheme = profile?.theme || "ethereal-light";
+  const currentUiMode: AppUiMode = profile?.ui_mode === "classic" ? "classic" : "interactive";
   const buildTimeText = formatBuildTime(BUILD_TIME);
   const backendTimeText = formatBuildTime(backendBuildTime?.trim() || "");
 
@@ -891,6 +894,45 @@ export const SettingsPanel = ({
               {activeTab === "appearance" && (
                 <>
                   <section className="ba-option-group">
+                    <h3 className="ba-option-title">界面模式</h3>
+                    <div className="arona-uimode-grid" role="radiogroup" aria-label="界面模式">
+                      <label className="ba-radio ba-radio--card" data-ui-mode-choice="interactive">
+                        <input
+                          type="radio"
+                          name="ba-ui-mode"
+                          value="interactive"
+                          checked={currentUiMode === "interactive"}
+                          onChange={() => void onSaveProfile({ ui_mode: "interactive" })}
+                        />
+                        <span className="ba-check__text">
+                          <strong>大互动版（推荐）</strong>
+                          <small>
+                            在聊天主体区放大展示动态阿罗娜与普拉娜，回复气泡自然从当前角色引出，空闲时支持对话框上方安全区来回跑动。
+                          </small>
+                        </span>
+                      </label>
+                      <label className="ba-radio ba-radio--card" data-ui-mode-choice="classic">
+                        <input
+                          type="radio"
+                          name="ba-ui-mode"
+                          value="classic"
+                          checked={currentUiMode === "classic"}
+                          onChange={() => void onSaveProfile({ ui_mode: "classic" })}
+                        />
+                        <span className="ba-check__text">
+                          <strong>原版</strong>
+                          <small>
+                            角色常驻在顶部紧凑动态小窗，聊天气泡保持经典静态头像与传统阅读排版。
+                          </small>
+                        </span>
+                      </label>
+                    </div>
+                    <p className="ba-help">
+                      切换界面模式仅改变展示布局，不会更改当前模型、人设、对话历史或正在进行的流式回复。
+                    </p>
+                  </section>
+
+                  <section className="ba-option-group">
                     <h3 className="ba-option-title">界面风格模式</h3>
                     <div className="arona-theme-grid" role="radiogroup" aria-label="界面风格">
                       <label className="ba-radio ba-radio--card">
@@ -1003,7 +1045,7 @@ export const SettingsPanel = ({
                     <div className="ba-setting-row">
                       <div className="ba-setting-row__label">
                         <strong>常驻角色随机闲置动作</strong>
-                        <small>空闲时随机播放打盹、喝草莓牛奶、静坐发呆、双人互动与粒子瞬移；输入或发送时自动中断，不调用模型。</small>
+                        <small>空闲时随机播放来回跑动、打盹、喝草莓牛奶、静坐发呆、双人互动与粒子瞬移；输入或发送时自动中断，不调用模型。</small>
                       </div>
                       <label className="ba-switch">
                         <input

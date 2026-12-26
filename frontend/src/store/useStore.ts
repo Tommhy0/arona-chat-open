@@ -27,11 +27,13 @@ import type {
   ChatShare,
   SharedChatData,
   ChatPersona,
+  AppUiMode,
 } from "@arona-chat/shared";
 export type {
   AiProvider,
   AiProviderProtocol,
   AiModel,
+  AppUiMode,
   BtwContextMessage,
   BtwMessage,
   ProviderTestResult,
@@ -84,6 +86,7 @@ type ProfileUpdatePayload = {
   avatar_key?: string | null;
   dynamic_background?: boolean;
   theme?: "standard" | "ethereal-light" | "ethereal-dark";
+  ui_mode?: AppUiMode;
   arona_bubble_style?: "none" | "border";
   ethereal_streaming_style?: "typewriter" | "buffered";
   send_shortcut?: "ctrl_enter" | "enter";
@@ -348,6 +351,7 @@ export const PREVIEW_MOCK_PROFILE: UserProfile = {
   avatar_url: null,
   dynamic_background: true,
   theme: "ethereal-light",
+  ui_mode: "interactive",
   arona_bubble_style: "border",
   ethereal_streaming_style: "buffered",
   send_shortcut: "ctrl_enter",

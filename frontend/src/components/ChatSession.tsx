@@ -22,6 +22,7 @@ import { LazyMarkdown } from "./LazyMarkdown";
 import { normalizeMessageMarkdown } from "../utils/normalizeMarkdown";
 import { PersonaAvatar, SenseiAvatar } from "./PersonaAvatar";
 import { PersonaCompanionStage } from "./PersonaCompanionStage";
+import { PersonaInteractiveStage } from "./PersonaInteractiveStage";
 import { getPersonaPhaseCopy, resolveVisibleSessionLifecycle, toLifecycleSessionKey } from "../utils/personaLifecycle";
 
 export { normalizeMessageMarkdown };
@@ -135,58 +136,6 @@ const clampVersionIndex = (rawIndex: number | undefined, maxIndex: number): numb
 const isSelectionWithinTarget = (selection: Selection, target: HTMLElement): boolean => {
   const { anchorNode, focusNode } = selection;
   return Boolean(anchorNode && focusNode && target.contains(anchorNode) && target.contains(focusNode));
-};
-
-const STARTER_CARDS: Record<
-  "arona" | "plana",
-  Array<{ num: string; tag: string; title: string; desc: string; prompt: string }>
-> = {
-  arona: [
-    {
-      num: "01",
-      tag: "阿罗娜",
-      title: "什亭之匣日常签到",
-      desc: "顺便问问今天的草莓牛奶还在不在",
-      prompt: "阿罗娜，早上好！今天的草莓牛奶没有偷偷喝光吧？我们开始处理今天的任务吧。",
-    },
-    {
-      num: "02",
-      tag: "协作整理",
-      title: "拆解复杂待办清单",
-      desc: "把一团乱麻理成清晰的执行步骤",
-      prompt: "帮我把下面这个大目标拆成今天就能落地的 3 个小步骤，每一步简洁明了。",
-    },
-    {
-      num: "03",
-      tag: "答疑核对",
-      title: "检查解题步骤",
-      desc: "先看我的答案再指出最早出错的地方",
-      prompt: "我做了一道数学推导，请帮我逐行核对是否有错并保留我原来的答案。",
-    },
-  ],
-  plana: [
-    {
-      num: "01",
-      tag: "普拉娜",
-      title: "简明汇报与快速启动",
-      desc: "直接切入重点、梳理风险与边界",
-      prompt: "普拉娜，确认上线。请帮我用最精炼的要点梳理当前方案的潜在边界风险。",
-    },
-    {
-      num: "02",
-      tag: "技术评审",
-      title: "架构取舍与方案对比",
-      desc: "给出关键权衡维度与明确推荐",
-      prompt: "我有两种实现路径，请帮我提炼最核心的权衡点并直接给出推荐意见。",
-    },
-    {
-      num: "03",
-      tag: "前辈日常",
-      title: "聊聊阿罗娜前辈",
-      desc: "不含主线剧透的什亭之匣日常交流",
-      prompt: "普拉娜，阿罗娜前辈现在是不是又趴在课桌上打盹啦？顺便跟我说说你今天的状态吧。",
-    },
-  ],
 };
 
 const UserMessageRow = memo(
@@ -345,6 +294,7 @@ const AssistantMessageRow = memo(
     canFork,
     isQuoteSelected,
     isSearchMatch,
+    anchoredToStage,
     bubbleStyle,
     onRegenerate,
     onSetSelectedIndex,
@@ -360,6 +310,7 @@ const AssistantMessageRow = memo(
     canFork: boolean;
     isQuoteSelected: boolean;
     isSearchMatch: boolean;
+    anchoredToStage: boolean;
     bubbleStyle: "none" | "border";
     onRegenerate: (groupKey: string, count: number) => void;
     onSetSelectedIndex: (groupKey: string, index: number) => void;
@@ -378,13 +329,16 @@ const AssistantMessageRow = memo(
 
     return (
       <div
-        className={`arona-msg-row is-assistant${isSearchMatch ? " is-search-match" : ""}`}
+        className={`arona-msg-row is-assistant${isSearchMatch ? " is-search-match" : ""}${anchoredToStage ? " is-stage-linked" : ""}`}
         data-message-id={message.id}
         data-message-role="assistant"
         data-message-persona={message.persona ?? "default"}
+        data-bubble-anchor={anchoredToStage ? "stage" : "avatar"}
       >
-        <PersonaAvatar persona={message.persona} />
-        <div className={`arona-msg is-assistant${bubbleStyle === "none" ? " is-clean" : " is-bordered"}`}>
+        {!anchoredToStage ? <PersonaAvatar persona={message.persona} /> : null}
+        <div
+          className={`arona-msg is-assistant${bubbleStyle === "none" ? " is-clean" : " is-bordered"}${anchoredToStage ? " arona-msg--from-stage" : ""}`}
+        >
           <div className="arona-msg__head">
             <span className="arona-msg__author">{personaName(message.persona)}</span>
             {message.model ? <span className="arona-msg__model">{message.model}</span> : null}
@@ -514,7 +468,6 @@ export const ChatSession = ({ onScrollYChange }: ChatSessionProps) => {
     loadingMessages,
     sendingMessage,
     profile,
-    sendMessage,
     regenerateLastMessage,
     editUserMessageAndResend,
     forkSessionFromMessage,
@@ -538,7 +491,6 @@ export const ChatSession = ({ onScrollYChange }: ChatSessionProps) => {
       loadingMessages: state.loadingMessages,
       sendingMessage: state.sendingMessage,
       profile: state.profile,
-      sendMessage: state.sendMessage,
       regenerateLastMessage: state.regenerateLastMessage,
       editUserMessageAndResend: state.editUserMessageAndResend,
       forkSessionFromMessage: state.forkSessionFromMessage,
@@ -747,18 +699,26 @@ export const ChatSession = ({ onScrollYChange }: ChatSessionProps) => {
       .catch(() => pushToast("复制失败。", "error"));
   };
 
-  const activeStarterPersona: "arona" | "plana" = selectedPersona === "plana" ? "plana" : "arona";
-  const starterCards = STARTER_CARDS[activeStarterPersona];
+  const activeStagePersona: "arona" | "plana" = visibleLifecycle.persona === "plana" ? "plana" : "arona";
+  const activeWelcomePersona: "arona" | "plana" = selectedPersona === "plana" ? "plana" : "arona";
+  const uiMode = profile?.ui_mode === "classic" ? "classic" : "interactive";
+  const isInteractiveMode = uiMode === "interactive";
+  const isWelcomeState = visibleMessages.length === 0 && !loadingMessages && !hasStreamingAssistant;
 
   return (
-    <div className="arona-chat-area">
-      {/* Persistent top Arona / Plana companion stage — always visible without blocking prose or scrolling */}
-      <PersonaCompanionStage
-        messageSearch={messageSearch}
-        onMessageSearchChange={setMessageSearch}
-        hasMessages={visibleMessages.length > 0}
-        matchCount={matchedMessageIds.size}
-      />
+    <div
+      className={`arona-chat-area${isInteractiveMode ? " is-interactive-mode" : " is-classic-mode"}`}
+      data-chat-ui-mode={uiMode}
+    >
+      {/* Classic ("原版") compact top companion stage */}
+      {!isInteractiveMode ? (
+        <PersonaCompanionStage
+          messageSearch={messageSearch}
+          onMessageSearchChange={setMessageSearch}
+          hasMessages={visibleMessages.length > 0}
+          matchCount={matchedMessageIds.size}
+        />
+      ) : null}
 
       {activeSession?.parent_session_id ? (
         <div className="arona-fork-banner" role="region" aria-label="分支来源信息" data-fork-parent={activeSession.parent_session_id}>
@@ -782,49 +742,29 @@ export const ChatSession = ({ onScrollYChange }: ChatSessionProps) => {
         </div>
       ) : null}
 
-      <div ref={chatlogRef} className="arona-chatlog" onScroll={handleScroll}>
-        <div className="arona-chatlog__inner">
-          {visibleMessages.length === 0 && !loadingMessages && !hasStreamingAssistant ? (
+      <div className="arona-chatlog-wrap">
+        <div ref={chatlogRef} className="arona-chatlog" onScroll={handleScroll}>
+        <div className={`arona-chatlog__inner${isWelcomeState ? " is-welcome" : ""}`}>
+          {isWelcomeState ? (
             <div className="arona-welcome">
-              <div className="arona-welcome__hero" data-welcome-persona={activeStarterPersona}>
+              <div className="arona-welcome__hero" data-welcome-persona={activeWelcomePersona}>
                 <div className="arona-welcome__body">
                   <p className="ba-eyebrow">
-                    SHITTIM CHEST · {activeStarterPersona === "plana" ? "PLANA READY" : "ARONA READY"}
+                    SHITTIM CHEST · {activeWelcomePersona === "plana" ? "PLANA READY" : "ARONA READY"}
                   </p>
                   <h2 className="ba-heading arona-welcome__title">
-                    {activeStarterPersona === "plana"
+                    {activeWelcomePersona === "plana"
                       ? "老师，普拉娜已就绪。"
                       : `欢迎回来，${profile?.username?.trim() || "老师"}！`}
                   </h2>
                   <p className="arona-welcome__sub">
-                    {activeStarterPersona === "plana"
-                      ? "需要处理技术排查、方案权衡还是日常事务？在下方输入消息，或使用右上角设置管理模型与密钥。"
-                      : "阿罗娜在顶部随时待命！直接输入问题，或点选下方快捷任务开始；需要切换模型请打开右上角设置。"}
+                    {activeWelcomePersona === "plana"
+                      ? "需要处理技术排查、方案权衡还是日常事务？在下方输入消息，或打开底栏「日常」查看快捷任务。"
+                      : isInteractiveMode
+                        ? "阿罗娜与普拉娜正在下方舞台待命！直接输入问题，或打开底栏「日常」挑选快捷任务；需要切换模型请打开右上角设置。"
+                        : "阿罗娜在顶部随时待命！直接输入问题，或打开底栏「日常」挑选快捷任务；需要切换模型请打开右上角设置。"}
                   </p>
                 </div>
-              </div>
-
-              <div className="arona-starter-grid" role="list" aria-label="快捷开场任务">
-                {starterCards.map((card) => (
-                  <article key={card.num} className="ba-card arona-starter-card" role="listitem">
-                    <span className="ba-card__number" aria-hidden="true">
-                      {card.num}
-                    </span>
-                    <div className="ba-card__content">
-                      <span className="ba-tag">{card.tag}</span>
-                      <h3>{card.title}</h3>
-                      <p>{card.desc}</p>
-                    </div>
-                    <button
-                      type="button"
-                      className="ba-button ba-button--card"
-                      disabled={sendingMessage}
-                      onClick={() => void sendMessage(card.prompt)}
-                    >
-                      开始
-                    </button>
-                  </article>
-                ))}
               </div>
             </div>
           ) : null}
@@ -860,6 +800,14 @@ export const ChatSession = ({ onScrollYChange }: ChatSessionProps) => {
             const message = group.messages[selectedIndex];
             const isMatch = matchedMessageIds.has(message.id);
             if (normalizedSearch && !isMatch) return null;
+            const isAnchoredToStage =
+              isInteractiveMode &&
+              !hasStreamingAssistant &&
+              !activeStreamFailure &&
+              !normalizedSearch &&
+              latestAssistantGroupKey === group.groupKey &&
+              (message.persona === "arona" || message.persona === "plana") &&
+              message.persona === activeStagePersona;
             return (
               <AssistantMessageRow
                 key={group.groupKey}
@@ -869,6 +817,7 @@ export const ChatSession = ({ onScrollYChange }: ChatSessionProps) => {
                 canFork={!hasRegenerateInProgress}
                 isQuoteSelected={quoteSelection?.messageId === message.id}
                 isSearchMatch={isMatch}
+                anchoredToStage={isAnchoredToStage}
                 bubbleStyle={bubbleStyle}
                 onRegenerate={handleRegenerateClick}
                 onSetSelectedIndex={(key, index) =>
@@ -888,9 +837,13 @@ export const ChatSession = ({ onScrollYChange }: ChatSessionProps) => {
           ) : null}
 
           {activeStreamFailure ? (
-            <div className="arona-msg-row is-assistant" data-lifecycle-phase="error">
-              <PersonaAvatar persona={visibleLifecycle.persona} />
-              <div className="arona-msg is-assistant is-error">
+            <div
+              className={`arona-msg-row is-assistant${isInteractiveMode ? " is-stage-linked" : ""}`}
+              data-lifecycle-phase="error"
+              data-bubble-anchor={isInteractiveMode ? "stage" : "avatar"}
+            >
+              {!isInteractiveMode ? <PersonaAvatar persona={visibleLifecycle.persona} /> : null}
+              <div className={`arona-msg is-assistant is-error${isInteractiveMode ? " arona-msg--from-stage" : ""}`}>
                 <div className="arona-msg__head">
                   <span className="arona-msg__author">{personaName(visibleLifecycle.persona)}</span>
                   <span className="ba-error">回复中断（未保存）</span>
@@ -953,9 +906,15 @@ export const ChatSession = ({ onScrollYChange }: ChatSessionProps) => {
           ) : null}
 
           {hasStreamingAssistant && !activeStreamFailure ? (
-            <div className="arona-msg-row is-assistant is-live" data-lifecycle-phase={visibleLifecycle.phase}>
-              <PersonaAvatar persona={visibleLifecycle.persona} />
-              <div className={`arona-msg is-assistant is-live${bubbleStyle === "none" ? " is-clean" : " is-bordered"}`}>
+            <div
+              className={`arona-msg-row is-assistant is-live${isInteractiveMode ? " is-stage-linked" : ""}`}
+              data-lifecycle-phase={visibleLifecycle.phase}
+              data-bubble-anchor={isInteractiveMode ? "stage" : "avatar"}
+            >
+              {!isInteractiveMode ? <PersonaAvatar persona={visibleLifecycle.persona} /> : null}
+              <div
+                className={`arona-msg is-assistant is-live${bubbleStyle === "none" ? " is-clean" : " is-bordered"}${isInteractiveMode ? " arona-msg--from-stage" : ""}`}
+              >
                 <div className="arona-msg__head arona-msg__head--live">
                   <div className="arona-msg__head-main">
                     <span className="arona-msg__author">{personaName(visibleLifecycle.persona)}</span>
@@ -988,19 +947,30 @@ export const ChatSession = ({ onScrollYChange }: ChatSessionProps) => {
       </div>
 
       {isUserScrolledUp && visibleMessages.length > 0 ? (
-        <div className="arona-scroll-bottom-wrap">
-          <button
-            type="button"
-            className="ba-button ba-button--white ba-button--pill ba-button--sm"
-            onClick={() => {
-              setIsUserScrolledUp(false);
-              bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-            }}
-          >
-            <ArrowDown size={15} aria-hidden="true" />
-            <span>回到底部</span>
-          </button>
-        </div>
+          <div className="arona-scroll-bottom-wrap">
+            <button
+              type="button"
+              className="ba-button ba-button--white ba-button--pill ba-button--sm"
+              onClick={() => {
+                setIsUserScrolledUp(false);
+                bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+              }}
+            >
+              <ArrowDown size={15} aria-hidden="true" />
+              <span>回到底部</span>
+            </button>
+          </div>
+        ) : null}
+      </div>
+
+      {/* Interactive ("大互动版") enlarged dual-character stage + safe patrol runway directly above composer */}
+      {isInteractiveMode ? (
+        <PersonaInteractiveStage
+          messageSearch={messageSearch}
+          onMessageSearchChange={setMessageSearch}
+          hasMessages={visibleMessages.length > 0}
+          matchCount={matchedMessageIds.size}
+        />
       ) : null}
     </div>
   );

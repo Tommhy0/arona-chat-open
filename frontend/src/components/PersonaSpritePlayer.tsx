@@ -61,7 +61,7 @@ function usePrefersReducedMotion(): boolean {
   return reduced;
 }
 
-export type PersonaSpriteSize = "compact" | "stage" | "hero";
+export type PersonaSpriteSize = "compact" | "stage" | "hero" | "interactive" | "interactive-companion";
 
 export interface PersonaSpritePlayerProps {
   persona: ChatPersona;

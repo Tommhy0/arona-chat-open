@@ -77,7 +77,7 @@ export const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
 export const DEFAULT_MODEL = "google/gemini-3-flash-preview";
 export const DEFAULT_PASSKEY_RP_NAME = "Arona Chat";
 export const MAX_SESSION_TITLE_LENGTH = 60;
-export const LATEST_SCHEMA_VERSION = 29;
+export const LATEST_SCHEMA_VERSION = 30;
 export const EMPTY_MODEL_TEXT_FALLBACK = " ";
 export const API_FILES_PREFIX_RE = /^\/api\/files\/+/;
 export const AUTHENTICATED_FILE_PROXY_PATH_RE = /\/api\/files\/(?!public(?:\?|$))/;
@@ -256,6 +256,7 @@ export type ProfileRow = {
   avatar_url_cache_expires_at: number | null;
   dynamic_background: number;
   theme: string | null;
+  ui_mode?: string | null;
   arona_bubble_style: string | null;
   ethereal_streaming_style: string | null;
   send_shortcut: string | null;
@@ -1222,6 +1223,13 @@ export const ensureDatabaseReady = async (db: D1Database): Promise<void> => {
         await addColumnIfMissing(db, "sessions", "forked_at", "INTEGER");
         await addColumnIfMissing(db, "profiles", "persona_idle_actions_enabled", "INTEGER NOT NULL DEFAULT 1");
         currentVersion = 29;
+        await db.prepare("UPDATE schema_meta SET version = ?, updated_at = ? WHERE id = 1")
+          .bind(currentVersion, Date.now()).run();
+      }
+
+      if (currentVersion < 30) {
+        await addColumnIfMissing(db, "profiles", "ui_mode", "TEXT NOT NULL DEFAULT 'interactive'");
+        currentVersion = 30;
         await db.prepare("UPDATE schema_meta SET version = ?, updated_at = ? WHERE id = 1")
           .bind(currentVersion, Date.now()).run();
       }
@@ -2324,7 +2332,7 @@ export const readProfile = async (c: AppContext, userId: string, isAdmin: boolea
   await ensureProfile(db, userId, isAdmin);
   const row = await db
     .prepare(
-      "SELECT username, avatar_key, avatar_url_cache, avatar_url_cache_expires_at, dynamic_background, theme, arona_bubble_style, ethereal_streaming_style, send_shortcut, conversation_library_enabled, persona_idle_actions_enabled, updated_at, total_requests, total_prompt_tokens, total_completion_tokens, total_tokens, total_cost_usd, usage_by_model_json FROM profiles WHERE user_id = ?",
+      "SELECT username, avatar_key, avatar_url_cache, avatar_url_cache_expires_at, dynamic_background, theme, ui_mode, arona_bubble_style, ethereal_streaming_style, send_shortcut, conversation_library_enabled, persona_idle_actions_enabled, updated_at, total_requests, total_prompt_tokens, total_completion_tokens, total_tokens, total_cost_usd, usage_by_model_json FROM profiles WHERE user_id = ?",
     )
     .bind(userId)
     .first<ProfileRow>();
@@ -2386,6 +2394,7 @@ export const readProfile = async (c: AppContext, userId: string, isAdmin: boolea
     avatar_url: avatarUrl,
     dynamic_background: Number(row.dynamic_background) === 1,
     theme: userTheme,
+    ui_mode: row.ui_mode === "classic" ? "classic" : "interactive",
     arona_bubble_style: (row.arona_bubble_style as any) || "none",
     ethereal_streaming_style: finalStreamingStyle as any,
     send_shortcut: normalizeSendShortcut(row.send_shortcut),

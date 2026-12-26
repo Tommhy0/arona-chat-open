@@ -78,12 +78,15 @@ export interface Attachment {
 
 export type AppTheme = "standard" | "ethereal-light" | "ethereal-dark";
 
+export type AppUiMode = "interactive" | "classic";
+
 export interface UserProfile {
   username: string;
   avatar_key: string | null;
   avatar_url: string | null;
   dynamic_background: boolean;
   theme: AppTheme;
+  ui_mode?: AppUiMode;
   arona_bubble_style?: "none" | "border";
   ethereal_streaming_style?: "typewriter" | "buffered";
   send_shortcut: "ctrl_enter" | "enter";

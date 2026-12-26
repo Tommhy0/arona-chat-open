@@ -527,6 +527,15 @@ body,
   flex-direction: column;
 }
 
+.arona-chatlog-wrap {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+
 .arona-chatlog {
   flex: 1;
   min-height: 0;
@@ -546,18 +555,40 @@ body,
   gap: 1.05rem;
 }
 
+.arona-chatlog__inner.is-welcome {
+  min-height: 100%;
+  justify-content: center;
+  padding-block: 1rem;
+}
+
+/* Scroll-safe bottom alignment in Interactive Mode so active speech bubbles sit directly above the character */
+.arona-chat-area.is-interactive-mode .arona-chatlog__inner:not(.is-welcome) {
+  min-height: 100%;
+  padding-bottom: 1.05rem;
+}
+
+.arona-chat-area.is-interactive-mode .arona-chatlog__inner:not(.is-welcome) > :first-child {
+  margin-top: auto;
+}
+
 .arona-welcome {
+  width: 100%;
+  flex: 1;
   display: flex;
   flex-direction: column;
+  align-items: center;
+  justify-content: center;
   gap: 0.95rem;
-  padding-top: 0.2rem;
+  padding: 0.4rem 0;
 }
 
 .arona-welcome__hero {
+  width: min(640px, 100%);
+  margin: 0 auto;
   display: flex;
   align-items: center;
   gap: 1.1rem;
-  padding: 0.85rem 1.25rem;
+  padding: 1.15rem 1.45rem;
   background: #ffffffde;
   border: 1px solid #d2e7f4;
   border-left: 5px solid var(--ba-cyan);
@@ -615,6 +646,83 @@ body,
 .arona-starter-card h3 {
   margin-top: 0.25rem;
   font-size: 1.05rem;
+}
+
+/* ───────── Dedicated Independent Daily Tasks Page (日常) ───────── */
+.arona-daily-page {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-color: #80cbe8 transparent;
+}
+
+.arona-daily-page__inner {
+  max-width: 880px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 1.1rem clamp(0.85rem, 2.5vw, 1.75rem) 1.75rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.05rem;
+}
+
+.arona-daily-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.85rem;
+  padding: 1rem 1.3rem;
+  background: #ffffffde;
+  border: 1px solid #d2e7f4;
+  border-left: 5px solid var(--ba-cyan);
+  border-radius: 8px;
+  box-shadow: 0 3px 10px #2d4c7212;
+}
+
+.arona-daily-header__copy {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+.arona-daily-header__title {
+  font-size: clamp(1.25rem, 2vw, 1.6rem);
+  margin-bottom: 0.4rem;
+}
+
+.arona-daily-header__sub {
+  margin: 0.45rem 0 0;
+  font-size: 0.88rem;
+  color: var(--ba-muted);
+}
+
+.arona-daily-back-btn {
+  flex: none;
+  align-self: center;
+}
+
+.arona-daily-grid {
+  gap: 0.82rem;
+}
+
+.arona-daily-foot {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.65rem 0.9rem;
+  border-radius: 8px;
+  border: 1px dashed #bedbed;
+  background: #f5fbffcf;
+  color: var(--ba-muted);
+  font-size: 0.8rem;
+}
+
+.arona-daily-foot svg {
+  flex: none;
+  color: var(--ba-icon);
 }
 
 .arona-chat-loading {
@@ -676,6 +784,55 @@ body,
 
 .arona-msg-row.is-user {
   justify-content: flex-end;
+}
+
+/* Interactive ("大互动版") natural speech-bubble callout linking directly to enlarged live character below */
+.arona-msg-row.is-stage-linked {
+  margin-bottom: 0.35rem;
+}
+
+.arona-msg--from-stage {
+  position: relative;
+  max-width: min(780px, 100%);
+  overflow: visible;
+}
+
+.arona-msg--from-stage::before {
+  content: "";
+  position: absolute;
+  left: clamp(46px, 10%, 84px);
+  bottom: -11px;
+  width: 0;
+  height: 0;
+  border-left: 9px solid transparent;
+  border-right: 11px solid transparent;
+  border-top: 11px solid #7ec9ea;
+  pointer-events: none;
+}
+
+.arona-msg--from-stage::after {
+  content: "";
+  position: absolute;
+  left: calc(clamp(46px, 10%, 84px) + 1.5px);
+  bottom: -9px;
+  width: 0;
+  height: 0;
+  border-left: 7.5px solid transparent;
+  border-right: 9.5px solid transparent;
+  border-top: 9.5px solid #fffffff6;
+  pointer-events: none;
+}
+
+.arona-msg--from-stage.is-error::before {
+  border-top-color: #d99c9c;
+}
+
+.arona-msg--from-stage.is-error::after {
+  border-top-color: #fff8f8;
+}
+
+[data-persona="plana"] .arona-msg--from-stage:not(.is-error)::before {
+  border-top-color: #6b95be;
 }
 
 .arona-msg {
@@ -795,6 +952,35 @@ body,
 
 .arona-sprite-shell.is-compact {
   width: 52px;
+}
+
+.arona-sprite-shell.is-interactive {
+  width: 168px;
+}
+
+.arona-sprite-shell.is-interactive.is-wide {
+  width: 266px;
+}
+
+.arona-sprite-shell.is-interactive-companion {
+  width: 142px;
+}
+
+.arona-interactive-stage.is-chat .arona-sprite-shell.is-interactive {
+  width: 130px;
+}
+
+.arona-interactive-stage.is-chat .arona-sprite-shell.is-interactive.is-wide {
+  width: 210px;
+}
+
+.arona-interactive-stage.is-chat .arona-sprite-shell.is-interactive-companion {
+  width: 108px;
+}
+
+.arona-interactive-actor.is-patrolling .arona-sprite-shell.is-interactive {
+  transform: scale(0.86);
+  transform-origin: center bottom;
 }
 
 .arona-sprite-shell.is-fallback {
@@ -1034,6 +1220,193 @@ body,
 
 .arona-stage-mini-btn:hover {
   background: #e1f3fc;
+}
+
+/* ───────── Interactive ("大互动版") Enlarged Dual-Character Stage & Safe Patrol Runway ───────── */
+.arona-interactive-stage {
+  --stage-inset: 78px;
+  flex: none;
+  position: relative;
+  z-index: 12;
+  width: min(880px, calc(100% - 1.5rem));
+  margin: 0 auto 0.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  overflow: visible;
+}
+
+.arona-interactive-stage__runway {
+  position: relative;
+  width: 100%;
+  height: 194px;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.arona-interactive-stage.is-chat .arona-interactive-stage__runway {
+  height: 146px;
+}
+
+.arona-interactive-stage__floor {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 2px;
+  height: 12px;
+  border-radius: 999px;
+  background: radial-gradient(ellipse at center, #72daff45 0%, #72daff12 58%, transparent 80%);
+  border-bottom: 1.5px solid #96d2ee88;
+  pointer-events: none;
+}
+
+.arona-interactive-stage.is-persona-plana .arona-interactive-stage__floor {
+  background: radial-gradient(ellipse at center, #88b6e640 0%, #88b6e610 58%, transparent 80%);
+  border-bottom-color: #7ea7cf88;
+}
+
+.arona-interactive-stage__runway .arona-stage-particles {
+  position: absolute;
+  inset: -8px 0 0 0;
+  width: 100%;
+  height: calc(100% + 8px);
+  pointer-events: none;
+  z-index: 4;
+}
+
+.arona-interactive-actor {
+  position: absolute;
+  bottom: 4px;
+  left: calc(var(--stage-inset) + (100% - 2 * var(--stage-inset)) * var(--actor-x, 0.06));
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: flex-end;
+  justify-content: center;
+  border-radius: 12px;
+  padding: 0 4px;
+  pointer-events: auto;
+  z-index: 2;
+  transition: left 320ms cubic-bezier(0.22, 0.8, 0.2, 1), opacity 190ms ease, filter 190ms ease;
+}
+
+.arona-interactive-actor.is-patrolling {
+  transition: opacity 190ms ease, filter 190ms ease;
+  will-change: left;
+}
+
+.arona-interactive-actor.is-companion {
+  z-index: 1;
+  opacity: 0.94;
+  transition: transform 180ms ease, opacity 180ms ease, filter 180ms ease;
+}
+
+.arona-interactive-actor.is-companion.is-interactive:hover {
+  opacity: 1;
+  transform: translateX(-50%) translateY(-2px);
+  filter: drop-shadow(0 0 10px #72daff88);
+}
+
+.arona-interactive-actor.is-tp-out {
+  opacity: 0.14;
+  filter: brightness(1.35) saturate(1.2);
+}
+
+.arona-interactive-actor.is-tp-in {
+  opacity: 1;
+  filter: drop-shadow(0 0 10px #72daffaa);
+}
+
+.arona-interactive-actor.is-interactive {
+  cursor: pointer;
+}
+
+.arona-interactive-actor.is-clickable-nap::after {
+  content: "";
+  position: absolute;
+  inset: 4px -2px;
+  border-radius: 14px;
+  border: 1.5px dashed #4fc3e8b0;
+  pointer-events: none;
+  animation: aronaNapPulse 2.4s ease-in-out infinite;
+}
+
+.arona-interactive-actor.is-clickable-nap:hover {
+  filter: drop-shadow(0 0 10px #72daff99);
+}
+
+.arona-interactive-actor.is-interactive:focus-visible {
+  outline: 3px solid var(--ba-navy);
+  outline-offset: 2px;
+}
+
+.arona-interactive-actor__shadow {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 68%;
+  height: 9px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, #2d4c722e 0%, transparent 72%);
+  pointer-events: none;
+}
+
+.arona-interactive-stage__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  min-height: 34px;
+  padding: 0.22rem 0.72rem;
+  border-radius: 10px;
+  background: linear-gradient(115deg, #ffffffde 0%, #edf8ffd6 100%);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid #c9e2f2;
+  border-left: 4px solid var(--ba-cyan);
+  box-shadow: 0 3px 10px #2d4c7212, inset 0 1px 0 #ffffffeb;
+}
+
+.arona-interactive-stage.is-persona-plana .arona-interactive-stage__bar {
+  border-left-color: var(--ba-navy);
+}
+
+.arona-interactive-stage.is-phase-angry .arona-interactive-stage__bar {
+  border-color: #ebc9a8;
+  border-left-color: #e06a2b;
+  background: linear-gradient(115deg, #fff8f2e8 0%, #ffffffde 100%);
+}
+
+.arona-interactive-stage.is-phase-error .arona-interactive-stage__bar {
+  border-color: #e4bdbd;
+  border-left-color: #a33b3b;
+  background: linear-gradient(115deg, #fff5f5e8 0%, #ffffffde 100%);
+}
+
+.arona-interactive-stage__status {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  overflow: hidden;
+}
+
+.arona-interactive-stage__title {
+  flex: none;
+  font-size: 0.84rem;
+  font-weight: 800;
+  color: var(--ba-navy);
+  white-space: nowrap;
+}
+
+.arona-interactive-stage__sub {
+  min-width: 0;
+  font-size: 0.75rem;
+  color: var(--ba-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* ───────── Fork Banner & Inline Message Edit & Search Match ───────── */
@@ -1979,9 +2352,17 @@ body,
 
 .arona-float-dock[data-ba-dock="actions"] > button {
   flex: 0 0 auto;
-  min-width: clamp(96px, 9vw, 128px);
+  min-width: clamp(92px, 8.2vw, 120px);
   min-height: 54px;
-  padding: 0 10px 8px;
+  padding: 0 8px 8px;
+}
+
+.arona-float-dock[data-ba-dock="actions"] > button.is-dock-active {
+  color: var(--ba-navy);
+}
+
+.arona-float-dock[data-ba-dock="actions"] > button.is-dock-active svg {
+  filter: drop-shadow(0 2px 6px #36b7ed66);
 }
 
 .arona-float-dock :is(svg, img) {
@@ -2172,6 +2553,12 @@ body,
 .arona-theme-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.arona-uimode-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.75rem;
 }
 
@@ -2635,6 +3022,8 @@ body,
 .arona-night .arona-sidebar,
 .arona-night .arona-btw-panel,
 .arona-night .arona-companion-stage,
+.arona-night .arona-interactive-stage__bar,
+.arona-night .arona-daily-header,
 .arona-night .arona-composer,
 .arona-night .arona-welcome__hero,
 .arona-night .arona-msg.is-assistant.is-bordered,
@@ -2646,17 +3035,34 @@ body,
   color: #e4f2ff;
 }
 
+.arona-night .arona-daily-foot {
+  background: #132842c8;
+  border-color: #2f567d;
+  color: #a3c0d9;
+}
+
+.arona-night .arona-msg--from-stage:not(.is-error)::before {
+  border-top-color: #3f7ca6;
+}
+
+.arona-night .arona-msg--from-stage:not(.is-error)::after {
+  border-top-color: #142a44;
+}
+
+.arona-night .arona-interactive-stage.is-phase-angry .arona-interactive-stage__bar,
 .arona-night .arona-companion-stage.is-phase-angry {
   background: #2c2119e8;
   border-color: #8c5a34;
 }
 
+.arona-night .arona-interactive-stage.is-phase-error .arona-interactive-stage__bar,
 .arona-night .arona-companion-stage.is-phase-error {
   background: #2c1d1fe8;
   border-color: #7e4444;
 }
 
 .arona-night .arona-companion-stage__title,
+.arona-night .arona-interactive-stage__title,
 .arona-night .arona-btw__title-wrap,
 .arona-night .arona-btw__anchor-toggle,
 .arona-night .arona-btw-msg__head,
@@ -2997,6 +3403,42 @@ body,
     order: 2;
     margin-left: auto;
   }
+
+  .arona-interactive-stage {
+    --stage-inset: 64px;
+  }
+
+  .arona-interactive-stage__runway {
+    height: 150px;
+  }
+
+  .arona-interactive-stage.is-chat .arona-interactive-stage__runway {
+    height: 118px;
+  }
+
+  .arona-sprite-shell.is-interactive {
+    width: 128px;
+  }
+
+  .arona-sprite-shell.is-interactive.is-wide {
+    width: 212px;
+  }
+
+  .arona-sprite-shell.is-interactive-companion {
+    width: 108px;
+  }
+
+  .arona-interactive-stage.is-chat .arona-sprite-shell.is-interactive {
+    width: 102px;
+  }
+
+  .arona-interactive-stage.is-chat .arona-sprite-shell.is-interactive.is-wide {
+    width: 170px;
+  }
+
+  .arona-interactive-stage.is-chat .arona-sprite-shell.is-interactive-companion {
+    width: 86px;
+  }
 }
 
 @media (max-width: 760px) {
@@ -3033,14 +3475,14 @@ body,
 
   .arona-float-dock[data-ba-dock="actions"] > button {
     flex: 1 1 0;
-    min-width: 48px;
+    min-width: 44px;
     min-height: 48px;
     padding: 0 2px 6px;
-    font-size: 12px;
+    font-size: 11.5px;
   }
 
   .arona-float-dock :is(svg, img) {
-    height: 36px;
+    height: 35px;
   }
 
   .arona-dock-clock-slot {
@@ -3100,10 +3542,48 @@ body,
   }
 
   .arona-theme-grid,
+  .arona-uimode-grid,
   .arona-form-grid-2,
   .arona-form-grid-3,
   .arona-stat-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .arona-interactive-stage {
+    --stage-inset: 52px;
+    width: calc(100% - 1rem);
+  }
+
+  .arona-interactive-stage__runway {
+    height: 132px;
+  }
+
+  .arona-interactive-stage.is-chat .arona-interactive-stage__runway {
+    height: 104px;
+  }
+
+  .arona-sprite-shell.is-interactive {
+    width: 112px;
+  }
+
+  .arona-sprite-shell.is-interactive.is-wide {
+    width: 184px;
+  }
+
+  .arona-sprite-shell.is-interactive-companion {
+    width: 92px;
+  }
+
+  .arona-interactive-stage.is-chat .arona-sprite-shell.is-interactive {
+    width: 90px;
+  }
+
+  .arona-interactive-stage.is-chat .arona-sprite-shell.is-interactive.is-wide {
+    width: 148px;
+  }
+
+  .arona-interactive-stage.is-chat .arona-sprite-shell.is-interactive-companion {
+    width: 76px;
   }
 
   .arona-msg {
@@ -3156,8 +3636,41 @@ body,
     display: none;
   }
 
-  .arona-companion-stage__sub {
+  .arona-companion-stage__sub,
+  .arona-interactive-stage__sub {
     display: none;
+  }
+
+  .arona-interactive-stage {
+    --stage-inset: 46px;
+  }
+
+  .arona-interactive-stage__runway {
+    height: 118px;
+  }
+
+  .arona-interactive-stage.is-chat .arona-interactive-stage__runway {
+    height: 92px;
+  }
+
+  .arona-sprite-shell.is-interactive {
+    width: 100px;
+  }
+
+  .arona-sprite-shell.is-interactive.is-wide {
+    width: 162px;
+  }
+
+  .arona-sprite-shell.is-interactive-companion {
+    width: 84px;
+  }
+
+  .arona-interactive-stage.is-chat .arona-sprite-shell.is-interactive {
+    width: 80px;
+  }
+
+  .arona-interactive-stage.is-chat .arona-sprite-shell.is-interactive.is-wide {
+    width: 132px;
   }
 
   .arona-companion-stage__arena {
@@ -3232,25 +3745,34 @@ body,
   }
 
   .arona-dock-bar {
-    padding-inline: 0.25rem;
+    padding-inline: 3px;
+  }
+
+  .arona-dock-bar__inner {
+    gap: 2px;
+  }
+
+  .arona-float-dock[data-ba-dock="actions"] {
+    padding-inline: 0;
   }
 
   .arona-float-dock[data-ba-dock="actions"] > button {
     min-width: 44px;
-    font-size: 10.5px;
+    font-size: 10px;
     padding: 0 1px 5px;
   }
 
   .arona-float-dock :is(svg, img) {
-    height: 29px;
+    height: 28px;
   }
 
   .arona-dock-clock-slot {
-    padding: 16px 0.15rem 6px 0.35rem;
+    padding: 15px 2px 5px 4px;
   }
 
   .arona-dock-clock {
-    font-size: 0.78rem;
+    font-size: 0.74rem;
+    letter-spacing: 0.01em;
   }
 
   .arona-msg {
@@ -3265,6 +3787,52 @@ body,
   .arona-companion-stage__tools .arona-angry-preview-btn {
     display: none;
   }
+
+  .arona-interactive-stage {
+    --stage-inset: 38px;
+    width: calc(100% - 0.6rem);
+  }
+
+  .arona-welcome__hero {
+    padding: 0.85rem 0.95rem;
+    margin-bottom: 0.25rem;
+  }
+
+  .arona-interactive-stage__runway {
+    height: 104px;
+  }
+
+  .arona-msg--from-stage::before {
+    left: 42px;
+  }
+
+  .arona-msg--from-stage::after {
+    left: 43.5px;
+  }
+
+  .arona-interactive-stage.is-chat .arona-interactive-stage__runway {
+    height: 82px;
+  }
+
+  .arona-sprite-shell.is-interactive {
+    width: 82px;
+  }
+
+  .arona-sprite-shell.is-interactive.is-wide {
+    width: 134px;
+  }
+
+  .arona-sprite-shell.is-interactive-companion {
+    width: 70px;
+  }
+
+  .arona-interactive-stage.is-chat .arona-sprite-shell.is-interactive {
+    width: 70px;
+  }
+
+  .arona-interactive-stage.is-chat .arona-sprite-shell.is-interactive.is-wide {
+    width: 116px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -3272,12 +3840,14 @@ body,
   .arona-sidebar-mask,
   .arona-session-item,
   .arona-composer,
-  .arona-companion-actor {
+  .arona-companion-actor,
+  .arona-interactive-actor {
     transition: none !important;
   }
 
   .arona-calm-dots i,
-  .arona-companion-actor.is-clickable-nap::after {
+  .arona-companion-actor.is-clickable-nap::after,
+  .arona-interactive-actor.is-clickable-nap::after {
     animation: none !important;
     opacity: 0.65;
   }

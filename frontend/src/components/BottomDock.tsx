@@ -2,10 +2,12 @@ import { useEffect, useState } from "react";
 
 type BottomDockProps = {
   sidebarOpen: boolean;
+  dailyOpen: boolean;
   btwOpen: boolean;
   btwBadgeCount?: number;
   onToggleSidebar: () => void;
   onNewSession: () => void;
+  onToggleDaily: () => void;
   onOpenLibrary: () => void;
   onOpenAttachments: () => void;
   onToggleBtw: () => void;
@@ -27,10 +29,12 @@ function formatClockHHMM(date: Date): string {
  */
 export const BottomDock = ({
   sidebarOpen,
+  dailyOpen,
   btwOpen,
   btwBadgeCount = 0,
   onToggleSidebar,
   onNewSession,
+  onToggleDaily,
   onOpenLibrary,
   onOpenAttachments,
   onToggleBtw,
@@ -84,6 +88,18 @@ export const BottomDock = ({
               <use href="/ba-next/arona-dock-icons.svg#dock-new" />
             </svg>
             <span>新对话</span>
+          </button>
+          <button
+            type="button"
+            className={dailyOpen ? "is-dock-active" : undefined}
+            onClick={onToggleDaily}
+            aria-pressed={dailyOpen}
+            title={dailyOpen ? "返回对话工作区" : "打开日常任务页"}
+          >
+            <svg viewBox="0 0 64 64" aria-hidden="true" focusable="false">
+              <use href="/ba-next/arona-dock-icons.svg#dock-daily" />
+            </svg>
+            <span>日常</span>
           </button>
           <button
             type="button"
