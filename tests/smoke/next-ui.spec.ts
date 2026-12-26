@@ -73,7 +73,7 @@ for (const viewport of viewports) {
     await page.keyboard.press("Escape");
     await expect(settings).toBeHidden();
     await expect(settingsButton).toBeFocused();
-    await page.getByRole("textbox",{name:"Message Arona"}).fill("Synthetic frontend response test");
+    await page.getByRole("textbox",{name:"Message assistant"}).fill("Synthetic frontend response test");
     await page.getByRole("button",{name:"Send",exact:true}).click();
     await expect(page.locator(".ba-message.is-user")).toContainText("Synthetic frontend response test");
     await expect(page.locator(".ba-message.is-assistant")).toBeVisible();
@@ -136,4 +136,33 @@ test("theme selection keeps the same shell, background pause and click overlay",
   await page.mouse.click(1420,805);
   await expect(page.locator(".next-click-burst")).toHaveCount(1);
   await expect(page.locator(".next-click-burst")).toHaveCount(0,{timeout:1500});
+});
+
+test("switch Plana and Arona in one conversation without relabeling earlier replies",async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  await login(page);
+  const role = page.getByRole("group",{name:"Active persona"});
+  const plana=role.getByRole("button",{name:"普拉娜",exact:true});
+  const arona=role.getByRole("button",{name:"阿罗娜",exact:true});
+  await plana.click();
+  await expect(plana).toHaveAttribute("aria-pressed","true");
+  await expect(page.locator(".next-app")).toHaveAttribute("data-persona","plana");
+  const input=page.getByRole("textbox",{name:"Message assistant"});
+  await expect(input).toHaveAttribute("placeholder","Message Plana...");
+  await input.fill("Synthetic Plana test");
+  await page.getByRole("button",{name:"Send",exact:true}).click();
+  await expect(plana).toBeDisabled();
+  await expect(page.locator(".ba-message.is-assistant .ba-message-label").last()).toHaveText("Plana");
+  await expect(page.getByRole("button",{name:"Send",exact:true})).toBeVisible({timeout:20000});
+  await expect(page.locator(".ba-message.is-assistant").last()).toContainText("并非模型生成");
+  await arona.click();
+  await expect(arona).toHaveAttribute("aria-pressed","true");
+  await input.fill("Synthetic Arona test");
+  await page.getByRole("button",{name:"Send",exact:true}).click();
+  await expect(page.getByRole("button",{name:"Send",exact:true})).toBeVisible({timeout:20000});
+  await expect(page.locator(".ba-message.is-assistant .ba-message-label")).toHaveText(["Plana","Arona"]);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(390);
+  await page.reload();
+  await expect(arona).toHaveAttribute("aria-pressed","true");
+  await expect(page.locator(".next-app")).toHaveAttribute("data-persona","arona");
 });

@@ -21,6 +21,8 @@ export const SYSTEM_PROMPT_TIMEZONE_OPTIONS = [
   { value: "America/Los_Angeles", label: "UTC-8/-7 (Los Angeles, USA)" },
 ] as const;
 
+export type ChatPersona = "default" | "arona" | "plana";
+
 export interface Message {
   id: string;
   session_id: string;
@@ -30,6 +32,7 @@ export interface Message {
   created_at: number;
   model?: string | null;
   reasoning_summary?: string | null;
+  persona?: ChatPersona | null;
 }
 
 export type MessageAttachmentType = "image" | "audio" | "video" | "file";

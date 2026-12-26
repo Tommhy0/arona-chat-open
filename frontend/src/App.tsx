@@ -112,6 +112,8 @@ function App() {
     streamingMessage,
     models,
     selectedModel,
+    selectedPersona,
+    setSelectedPersona,
     titleModel,
     chatSettings,
     logLevel,
@@ -215,6 +217,8 @@ function App() {
     streamingMessage: state.streamingMessage,
     models: state.models,
     selectedModel: state.selectedModel,
+    selectedPersona: state.selectedPersona,
+    setSelectedPersona: state.setSelectedPersona,
     titleModel: state.titleModel,
     chatSettings: state.chatSettings,
     logLevel: state.logLevel,
@@ -895,7 +899,7 @@ function App() {
   };
 
   return (
-    <div className={`ba-app next-app ${profile?.dynamic_background ? "is-dynamic-bg" : "is-static-bg"}${previewMode ? " is-preview" : ""}`}>
+    <div data-persona={selectedPersona} className={`ba-app next-app ${profile?.dynamic_background ? "is-dynamic-bg" : "is-static-bg"}${previewMode ? " is-preview" : ""}`}>
       {previewMode && (
         <div className="ba-preview-banner" role="status" aria-live="polite">
           ⚠ PREVIEW BUILD — Example data only · Changes are not persisted · No backend connection
@@ -913,6 +917,8 @@ function App() {
           onToggleSidebar={() => setSidebarOpen((current) => !current)}
           models={models}
           selectedModel={selectedModel}
+          persona={selectedPersona}
+          onPersonaChange={setSelectedPersona}
           modelBusy={sendingMessage}
           onSelectModel={async (model) => {
             try { await setSelectedModel(model); pushToast("Model updated.", "success"); }

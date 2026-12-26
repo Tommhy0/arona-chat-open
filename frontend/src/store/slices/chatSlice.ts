@@ -33,6 +33,8 @@ import {
   PREVIEW_STREAM_CHUNK_DELAY_MS,
   previewSessionMessages,
 } from "../useStore";
+import type { ChatPersona } from "@arona-chat/shared";
+import { readPersona, savePersona, previewPersonaReply } from "../../utils/persona";
 import { SESSION_TITLE_MAX_LENGTH } from "../../constants/session";
 
 export interface ChatSliceState {
@@ -43,6 +45,8 @@ export interface ChatSliceState {
   messages: Message[];
   loadingMessages: boolean;
   sendingMessage: boolean;
+  selectedPersona: ChatPersona;
+  streamingPersona: ChatPersona | null;
   streamingMessage: string;
   streamingReasoning: string;
   streamingThinkingTopic: string;
@@ -51,6 +55,7 @@ export interface ChatSliceState {
 }
 
 export interface ChatSliceActions {
+  setSelectedPersona: (persona: ChatPersona) => void;
   refreshSessions: () => Promise<void>;
   loadMoreSessions: () => Promise<void>;
   selectSession: (sessionId: string) => Promise<void>;
@@ -79,6 +84,13 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
   messages: [],
   loadingMessages: false,
   sendingMessage: false,
+  selectedPersona: readPersona(),
+  streamingPersona: null,
+  setSelectedPersona: (persona) => {
+    if (get().sendingMessage) return;
+    savePersona(persona);
+    set({ selectedPersona: persona });
+  },
   streamingMessage: "",
   streamingReasoning: "",
   streamingThinkingTopic: "",
@@ -132,6 +144,7 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
       set({
         sessionId,
         messages,
+        streamingPersona: null,
         loadingMessages: false,
         streamingMessage: "",
         streamingReasoning: "",
@@ -146,6 +159,7 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
     const isSameSession = get().sessionId === sessionId;
     set({
       sessionId,
+      streamingPersona: isSameSession ? get().streamingPersona : null,
       loadingMessages: true,
       streamingMessage: isSameSession ? get().streamingMessage : "",
       streamingReasoning: isSameSession ? get().streamingReasoning : "",
@@ -343,6 +357,7 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
     warnBudget(get());
     set({
       sessionId: null,
+      streamingPersona: null,
       messages: [],
       streamingMessage: "",
       streamingReasoning: "",
@@ -354,6 +369,7 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
   },
 
   sendMessage: async (content, attachments = []) => {
+    const persona = get().selectedPersona;
     const trimmedContent = content.trim();
     if ((trimmedContent.length === 0 && attachments.length === 0) || get().sendingMessage) {
       return;
@@ -378,6 +394,7 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
       };
       set((state) => ({
         sendingMessage: true,
+        streamingPersona: persona,
         streamingMessage: "",
         streamingReasoning: "",
         streamingThinkingTopic: "",
@@ -386,7 +403,7 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
         messages: [...state.messages, userMessage]
       }));
       try {
-        const responseText = PREVIEW_RESPONSE_TEXTS[Math.floor(Math.random() * PREVIEW_RESPONSE_TEXTS.length)];
+        const responseText = previewPersonaReply(persona, PREVIEW_RESPONSE_TEXTS[Math.floor(Math.random() * PREVIEW_RESPONSE_TEXTS.length)]);
         let streamed = "";
         const chunkSize = 4;
         for (let i = 0; i < responseText.length; i += chunkSize) {
@@ -402,6 +419,7 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
           attachments: [],
           created_at: Date.now(),
           model: get().selectedModel,
+          persona,
           reasoning_summary: null,
         };
         set((state) => ({
@@ -444,6 +462,7 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
 
     set((state) => ({
       sendingMessage: true,
+      streamingPersona: persona,
       streamingMessage: "",
       streamingReasoning: "",
       streamingThinkingTopic: "",
@@ -484,6 +503,7 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
           attachments,
           new_session: newSession,
           request_source: "send_message",
+          persona,
           model: get().selectedModel,
           max_output_tokens_override: dynamicMax,
           client_request_id: userMessage.id,
@@ -556,6 +576,7 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
           content: streamResult.content,
           created_at: Date.now(),
           model: get().selectedModel,
+          persona,
           reasoning_summary: streamResult.reasoning.trim() || null,
         };
       }
@@ -635,9 +656,11 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
     }
 
     const filteredMessages = messages.slice(0, lastVisibleMessage.role === "assistant" ? lastVisibleIndex : lastVisibleIndex + 1);
+    const persona = get().selectedPersona;
 
     set({
       sendingMessage: true,
+      streamingPersona: persona,
       streamingMessage: "",
       streamingReasoning: "",
       streamingThinkingTopic: "",
@@ -653,7 +676,7 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
         return;
       }
       try {
-        const responseText = PREVIEW_RESPONSE_TEXTS[Math.floor(Math.random() * PREVIEW_RESPONSE_TEXTS.length)];
+        const responseText = previewPersonaReply(persona, PREVIEW_RESPONSE_TEXTS[Math.floor(Math.random() * PREVIEW_RESPONSE_TEXTS.length)]);
         let streamed = "";
         const chunkSize = 4;
         for (let i = 0; i < responseText.length; i += chunkSize) {
@@ -671,6 +694,7 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
           attachments: [],
           created_at: Date.now(),
           model: get().selectedModel,
+          persona,
           reasoning_summary: null,
         };
         set((state) => ({
@@ -727,6 +751,7 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
           attachments,
           new_session: false,
           request_source: "regenerate_message",
+          persona,
           model: get().selectedModel,
           regenerate_user_message_id: sourceUserMessage.id,
           max_output_tokens_override: resolveMaxOutputTokensOverride(
@@ -791,6 +816,7 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
         attachments: [],
         created_at: Date.now(),
         model: get().selectedModel,
+        persona,
         reasoning_summary: streamResult.reasoning.trim() || null,
       };
 

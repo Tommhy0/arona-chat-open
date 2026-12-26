@@ -8,6 +8,7 @@
     "shared"
   ],
   "scripts": {
+    "preview:local": "node scripts/local-preview.mjs",
     "dev:frontend": "npm run dev --workspace=frontend",
     "dev:backend": "npm run dev --workspace=backend",
     "dev": "npm run dev:frontend & npm run dev:backend",

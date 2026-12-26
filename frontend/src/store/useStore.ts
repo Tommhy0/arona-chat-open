@@ -20,6 +20,7 @@ import type {
   UserLimitsStatus,
   ChatShare,
   SharedChatData,
+  ChatPersona,
 } from "@arona-chat/shared";
 export type {
   AiProvider,
@@ -117,6 +118,9 @@ export interface Store {
   messages: Message[];
   loadingMessages: boolean;
   sendingMessage: boolean;
+  selectedPersona: ChatPersona;
+  streamingPersona: ChatPersona | null;
+  setSelectedPersona: (persona: ChatPersona) => void;
   streamingMessage: string;
   streamingReasoning: string;
   streamingThinkingTopic: string;

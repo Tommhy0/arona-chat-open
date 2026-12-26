@@ -17,6 +17,8 @@ import {
 import { SYSTEM_PROMPT_TIMEZONE_OPTIONS, type LogLevel, type MessageAttachmentType, type ModelOption, type PasskeyConfig, type PasskeyInfo, type UsageSummary, type UserProfile } from "@arona-chat/shared";
 import type { Env } from "./types";
 import { ARONA_SYSTEM_PROMPT } from "./prompts/arona";
+import { PLANA_SYSTEM_PROMPT } from "./prompts/plana";
+import type { ChatPersona } from "@arona-chat/shared";
 import { TOOLS, getAvailableTools } from "./tools";
 import { GENERATED_BACKEND_BUILD_HASH, GENERATED_BACKEND_BUILD_TIME } from "./build-info.generated";
 import { getAdminEmails, isAdminEmail, verifyClerkToken, getClerkUserEmail } from "./auth-utils";
@@ -65,7 +67,7 @@ export const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
 export const DEFAULT_MODEL = "google/gemini-3-flash-preview";
 export const DEFAULT_PASSKEY_RP_NAME = "Arona Chat";
 export const MAX_SESSION_TITLE_LENGTH = 60;
-export const LATEST_SCHEMA_VERSION = 26;
+export const LATEST_SCHEMA_VERSION = 27;
 export const EMPTY_MODEL_TEXT_FALLBACK = " ";
 export const API_FILES_PREFIX_RE = /^\/api\/files\/+/;
 export const AUTHENTICATED_FILE_PROXY_PATH_RE = /\/api\/files\/(?!public(?:\?|$))/;
@@ -381,6 +383,7 @@ export type SessionMessageRow = {
   content: string;
   model: string | null;
   reasoning_summary: string | null;
+  persona?: ChatPersona | null;
   created_at: number;
 };
 
@@ -453,6 +456,7 @@ export type ChatStreamSubmitPayload = {
   new_session: boolean;
   client_request_id: string | null;
   open_router_messages: OpenRouterMessage[];
+  persona?: ChatPersona;
   upstream_request_body: Record<string, unknown>;
   selected_model: string;
   chat_settings: ChatSettings;
@@ -1182,6 +1186,13 @@ export const ensureDatabaseReady = async (db: D1Database): Promise<void> => {
           .prepare("UPDATE schema_meta SET version = ?, updated_at = ? WHERE id = 1")
           .bind(currentVersion, Date.now())
           .run();
+      }
+
+      if (currentVersion < 27) {
+        await addColumnIfMissing(db, "messages", "persona", "TEXT");
+        currentVersion = 27;
+        await db.prepare("UPDATE schema_meta SET version = ?, updated_at = ? WHERE id = 1")
+          .bind(currentVersion, Date.now()).run();
       }
 
       if (currentVersion > LATEST_SCHEMA_VERSION) {
@@ -3247,8 +3258,11 @@ export const formatSystemPromptDateTime = (timeZone: string): { value: string; r
   }
 };
 
-export const buildInjectedSystemPrompt = async (db: D1Database, env: Env, userId: string): Promise<string> => {
-  const setting = await getSystemPromptSetting(db, env);
+export const isChatPersona = (value: unknown): value is ChatPersona =>
+  value === "default" || value === "arona" || value === "plana";
+
+export const buildInjectedSystemPrompt = async (db: D1Database, env: Env, userId: string, persona: ChatPersona = "default"): Promise<string> => {
+  const setting = persona === "plana" ? PLANA_SYSTEM_PROMPT : persona === "arona" ? ARONA_SYSTEM_PROMPT : await getSystemPromptSetting(db, env);
   const timeZone = await getSystemPromptTimezone(db); // Note: system_prompt_timezone is still global for now, or could be user-aware
   const formattedDateTime = formatSystemPromptDateTime(timeZone);
   const timezoneLabel =
@@ -4190,7 +4204,7 @@ export const getMessageAttachmentsMap = async (
 
 export const listSessionMessages = async (c: AppContext, sessionId: string, userId: string): Promise<SessionMessage[]> => {
   const { results } = await c.env.D1_DB
-    .prepare("SELECT id, session_id, role, content, model, reasoning_summary, created_at FROM messages WHERE session_id = ? ORDER BY created_at ASC")
+    .prepare("SELECT id, session_id, role, content, model, reasoning_summary, persona, created_at FROM messages WHERE session_id = ? ORDER BY created_at ASC")
     .bind(sessionId)
     .all<SessionMessageRow>();
   const rows = results ?? [];

@@ -5,12 +5,13 @@ import type { MouseEvent } from "react";
 import { FileText, MoreHorizontal, Copy, RefreshCw, ChevronLeft, ChevronRight, ArrowDown } from "lucide-react";
 import type { Message, MessageAttachment } from "@arona-chat/shared";
 import { useStore } from "../store/useStore";
+import { personaName } from "../utils/persona";
 import { LazyMarkdown } from "./LazyMarkdown";
 import { normalizeMessageMarkdown } from "../utils/normalizeMarkdown";
 
 export { normalizeMessageMarkdown };
 
-const ARONA_AVATAR_SRC = "/ba/arona-logo.jpg";
+import { PersonaAvatar } from "./PersonaAvatar";
 
 export const truncateIncompleteMathBlocks = (text: string): string => {
   // Check for display math blocks $$
@@ -392,10 +393,10 @@ const AssistantMessageRow = memo(
           // onPointerLeave={onPointerUp}
           // onContextMenu={onContextMenu}
         >
-          <img className="ba-message-avatar" src={ARONA_AVATAR_SRC} alt="Arona" />
+          <PersonaAvatar persona={message.persona} />
           <div className={`ba-message is-assistant bubble-style-${aronaBubbleStyle}`}>
             <div className="ba-message-head">
-              <div className="ba-message-label">Arona</div>
+              <div className="ba-message-label">{personaName(message.persona)}</div>
             </div>
             {message.reasoning_summary && (
               <details className="ba-message-reasoning">
@@ -514,10 +515,10 @@ const AssistantMessageRow = memo(
 
     return (
       <div className="ba-message-row is-assistant">
-        <img className="ba-message-avatar" src={ARONA_AVATAR_SRC} alt="Arona" />
+        <PersonaAvatar persona={message.persona} />
         <div className="ba-message is-assistant">
           <div className="ba-message-head">
-            <div className="ba-message-label">Arona</div>
+            <div className="ba-message-label">{personaName(message.persona)}</div>
             {messageTime && <div className="ba-message-time">{messageTime}</div>}
           </div>
           {message.reasoning_summary && (
@@ -769,6 +770,8 @@ export const ChatSession = ({ onScrollYChange }: ChatSessionProps) => {
     streamingMessage,
     streamingReasoning,
     streamingThinkingTopic,
+    streamingPersona,
+    selectedPersona,
     streamRecovery,
     streamFailure,
     loadingMessages,
@@ -785,6 +788,8 @@ export const ChatSession = ({ onScrollYChange }: ChatSessionProps) => {
     streamingMessage: state.streamingMessage,
     streamingReasoning: state.streamingReasoning,
     streamingThinkingTopic: state.streamingThinkingTopic,
+    streamingPersona: state.streamingPersona,
+    selectedPersona: state.selectedPersona,
     streamRecovery: state.streamRecovery,
     streamFailure: state.streamFailure,
     loadingMessages: state.loadingMessages,
@@ -1046,9 +1051,9 @@ export const ChatSession = ({ onScrollYChange }: ChatSessionProps) => {
             <span className="next-orbit orbit-two" />
             <svg viewBox="0 0 120 120"><path d="M60 18 102 86H18Z" fill="none" stroke="currentColor" strokeWidth="2.5"/><path d="M60 30 90 80H30Z" fill="#72DAFF" fillOpacity=".28"/><circle cx="60" cy="60" r="12" fill="#fff" stroke="currentColor" strokeWidth="2"/><path d="M60 9v9M60 102v9M9 60h9M102 60h9" stroke="currentColor" strokeWidth="2"/></svg>
           </div>
-          <span className="next-welcome-kicker">SCHALE TERMINAL / READY</span>
+          <span className="next-welcome-kicker">SCHALE TERMINAL / {selectedPersona === "default" ? "DEFAULT" : personaName(selectedPersona).toUpperCase()} / READY</span>
           <p className="ba-chatlog-empty-title">{`${profile?.username?.trim() || "Sensei"}, welcome back.`}</p>
-          <p className="ba-chatlog-empty-subtitle">A new day, a new conversation. Start a chat or revisit the archive.</p>
+          <p className="ba-chatlog-empty-subtitle">{selectedPersona === "plana" ? "老师，普拉娜已准备就绪。" : selectedPersona === "arona" ? "老师，阿罗娜准备好啦！" : "A new day, a new conversation. Start a chat or revisit the archive."}</p>
         </div>
       )}
 
@@ -1113,10 +1118,10 @@ export const ChatSession = ({ onScrollYChange }: ChatSessionProps) => {
 
       {activeStreamFailure && (
         <div className="ba-message-row is-assistant">
-          <img className="ba-message-avatar" src={ARONA_AVATAR_SRC} alt="Arona" />
+          <PersonaAvatar persona={streamingPersona} />
           <div className="ba-message is-assistant is-error">
             <div className="ba-message-head">
-              <div className="ba-message-label">Arona</div>
+              <div className="ba-message-label">{personaName(streamingPersona)}</div>
               {formatMessageTime(activeStreamFailure.created_at) && (
                 <div className="ba-message-time">{formatMessageTime(activeStreamFailure.created_at)}</div>
               )}
@@ -1173,10 +1178,10 @@ export const ChatSession = ({ onScrollYChange }: ChatSessionProps) => {
 
       {hasStreamingAssistant && !activeStreamFailure && (
         <div className="ba-message-row is-assistant">
-          <img className="ba-message-avatar" src={ARONA_AVATAR_SRC} alt="Arona" />
+          <PersonaAvatar persona={streamingPersona} />
           <div className={`ba-message is-assistant ${isEthereal ? `bubble-style-${aronaBubbleStyle}` : ""}`}>
             <div className="ba-message-head">
-              <div className="ba-message-label">Arona</div>
+              <div className="ba-message-label">{personaName(streamingPersona)}</div>
             </div>
             {isEthereal ? (
               (streamingThinkingTopic && !streamingMessage) ? (

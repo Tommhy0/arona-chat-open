@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Bot, Menu, Settings2 } from "lucide-react";
-import type { ModelOption } from "@arona-chat/shared";
+import type { ModelOption, ChatPersona } from "@arona-chat/shared";
+import { PERSONA_CHOICES } from "../utils/persona";
 
 /** Original geometric frame: no extracted game texture or font files. */
 export function NextStage() {
@@ -12,8 +13,9 @@ type HeaderProps = {
   title: string; workspace: string; sidebarOpen: boolean; onToggleSidebar: () => void;
   models: ModelOption[]; selectedModel: string; modelBusy: boolean; onSelectModel: (id: string) => Promise<void>;
   onSettings: () => void; sending: boolean;
+  persona: ChatPersona; onPersonaChange: (persona: ChatPersona) => void;
 };
-export function NextHeader({ title, workspace, sidebarOpen, onToggleSidebar, models, selectedModel, modelBusy, onSelectModel, onSettings, sending }: HeaderProps) {
+export function NextHeader({ title, workspace, sidebarOpen, onToggleSidebar, models, selectedModel, modelBusy, onSelectModel, onSettings, sending, persona, onPersonaChange }: HeaderProps) {
   const [updating, setUpdating] = useState(false);
   const current = models.find(m => m.id === selectedModel);
   return (
@@ -22,6 +24,13 @@ export function NextHeader({ title, workspace, sidebarOpen, onToggleSidebar, mod
       <div className="next-brand" aria-label="Arona Chat"><svg width="36" height="36" viewBox="0 0 40 40" aria-hidden="true"><path d="M20 4 36 31H4Z" fill="#EAF4FF" stroke="#466399" strokeWidth="1.7"/><path d="M20 11 30 28H10Z" fill="#72DAFF"/><ellipse cx="20" cy="9" rx="15" ry="5" fill="none" stroke="#466399" strokeWidth="1.6"/><circle cx="20" cy="24" r="3" fill="white"/></svg><div><strong>ARONA<span>CHAT</span></strong><small>SCHALE TERMINAL</small></div></div>
       <div className="next-location"><span>{workspace} / conversation</span><strong title={title}>{title}</strong></div>
       <div className="next-header-tools">
+        <div className="next-persona-switch" role="group" aria-label="Active persona" title="选择下一次回复的人设；不会修改服务器默认设置">
+          {PERSONA_CHOICES.map(choice => (
+            <button type="button" key={choice.value} className={`next-persona-option persona-${choice.value}`} aria-pressed={persona === choice.value} disabled={sending} title={choice.title} onClick={() => onPersonaChange(choice.value)}>
+              <i aria-hidden="true" />{choice.label}
+            </button>
+          ))}
+        </div>
         <label className="next-model-select" title={current?.name || selectedModel}>
           <Bot size={18} aria-hidden="true"/><span className="next-model-label">Model</span>
           <select aria-label="Active model" value={selectedModel} disabled={modelBusy || updating || models.length === 0} onChange={async (e) => {

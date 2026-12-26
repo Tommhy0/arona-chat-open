@@ -29,9 +29,10 @@ export const ChatInputArea = () => {
   const fileRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
-  const { theme, sendingMessage, sendMessage, uploadAttachment, pushToast, sendShortcut, conversationLibraryEnabled, libraryItems, libraryLoading, refreshLibrary } =
+  const { theme, selectedPersona, sendingMessage, sendMessage, uploadAttachment, pushToast, sendShortcut, conversationLibraryEnabled, libraryItems, libraryLoading, refreshLibrary } =
     useStore(useShallow((state) => ({
       theme: state.profile?.theme || "ethereal-light",
+      selectedPersona: state.selectedPersona,
       sendingMessage: state.sendingMessage,
       sendMessage: state.sendMessage,
       uploadAttachment: state.uploadAttachment,
@@ -298,8 +299,8 @@ export const ChatInputArea = () => {
         <textarea
           ref={textareaRef}
           className={`ba-composer-input ${isEthereal ? "hide-scrollbar-if-small" : ""}`}
-          placeholder="Message Arona..."
-          aria-label="Message Arona"
+          placeholder={selectedPersona === "plana" ? "Message Plana..." : selectedPersona === "arona" ? "Message Arona..." : "Message assistant..."}
+          aria-label="Message assistant"
           rows={1}
           value={input}
           onChange={(event) => setInput(event.target.value)}

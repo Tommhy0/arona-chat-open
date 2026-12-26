@@ -867,7 +867,7 @@ export class ChatSessionDurableObject {
         );
         rebuiltMessages.unshift({
           role: "system",
-          content: await buildInjectedSystemPrompt(db, this.env, payload.user_id),
+          content: payload.open_router_messages.find(m => m.role === "system")?.content ?? await buildInjectedSystemPrompt(db, this.env, payload.user_id, payload.persona),
         });
         currentMessages = rebuiltMessages;
         logTrace("chat.do.run.rebuilt_base64_messages", {
@@ -1010,8 +1010,8 @@ export class ChatSessionDurableObject {
         if (lastFullResponse.trim().length > 0) {
           const assistantMessageId = crypto.randomUUID();
           await db
-            .prepare("INSERT INTO messages (id, session_id, role, content, model, reasoning_summary, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
-            .bind(assistantMessageId, payload.session_id, "assistant", lastFullResponse, finalResponseModel, lastReasoningSummary.trim() || null, Date.now())
+            .prepare("INSERT INTO messages (id, session_id, role, content, model, reasoning_summary, persona, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+            .bind(assistantMessageId, payload.session_id, "assistant", lastFullResponse, finalResponseModel, lastReasoningSummary.trim() || null, payload.persona ?? null, Date.now())
             .run();
           if (payload.new_session) {
             const firstUserMsg = payload.history_items?.find((item) => item.role === "user");
@@ -1399,8 +1399,8 @@ export class ChatSessionDurableObject {
       if (lastFullResponse.trim().length > 0) {
         const assistantMessageId = crypto.randomUUID();
         await db
-          .prepare("INSERT INTO messages (id, session_id, role, content, model, reasoning_summary, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
-          .bind(assistantMessageId, payload.session_id, "assistant", lastFullResponse, finalResponseModel, lastReasoningSummary.trim() || null, Date.now())
+          .prepare("INSERT INTO messages (id, session_id, role, content, model, reasoning_summary, persona, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+          .bind(assistantMessageId, payload.session_id, "assistant", lastFullResponse, finalResponseModel, lastReasoningSummary.trim() || null, payload.persona ?? null, Date.now())
           .run();
         if (payload.new_session) {
           const firstUserMsg = payload.history_items?.find((item) => item.role === "user");

@@ -14,6 +14,10 @@ While currently serving personal use and demo testers, AronaChat’s architectur
 
 ## What's new in this fork
 
+- **Persona switching:** select Arona, Plana, or the server default directly in the workspace. [Plana and local UI preview](docs/PLANA_PERSONA.md).
+
+For a local UI trial after installing dependencies, run `npm run preview:local`. Preview replies are fixed examples, not model calls.
+
 - **BA Next frontend:** unified chat workspace, model switcher, session archive, persistent composer, fixed settings navigation, geometric decoration and reduced-motion support. [Design and testing guide](docs/BA_NEXT_FRONTEND.md).
 - **Dynamic Arona persona:** expanded identity, emotional transitions, multilingual behavior and task boundaries. [Persona guide](docs/ARONA_PERSONA.md).
 - **Persona Lab:** 12 synthetic multi-turn scenarios, multiple models, paired legacy/new prompts, blinded judging and an interactive HTML report. [Evaluation instructions](tools/persona-eval/README.md).

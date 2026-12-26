@@ -5,7 +5,8 @@ import { LazyMarkdown } from "./LazyMarkdown";
 import { normalizeMessageMarkdown } from "../utils/normalizeMarkdown";
 import { API_URL } from "../config";
 
-const ARONA_AVATAR_SRC = "/ba/arona-logo.jpg";
+import { PersonaAvatar } from "./PersonaAvatar";
+import { personaName } from "../utils/persona";
 
 export function SharedChatView({ token }: { token: string }) {
   const [data, setData] = useState<SharedChatData | null>(null);
@@ -224,11 +225,11 @@ function SharedMessageRow({
 
   return (
     <div className="ba-message-row is-assistant">
-      <img className="ba-message-avatar" src={ARONA_AVATAR_SRC} alt="Arona" />
+      <PersonaAvatar persona={message.persona} />
 
       <div className="ba-message is-assistant bubble-style-none group relative flex-1 min-w-0">
         <div className="ba-message-head flex items-center justify-between gap-3 mb-1.5">
-          <div className="ba-message-label">Arona</div>
+          <div className="ba-message-label">{personaName(message.persona)}</div>
         </div>
 
         {/* Thinking / Reasoning process */}

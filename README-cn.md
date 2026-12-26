@@ -8,6 +8,10 @@ Arona Chat 是一个高性能 AI 聊天界面，灵感来自 _Blue Archive_ 中�
 
 ## 本分支的新增功能
 
+- **双人设切换**：顶部直接切换阿罗娜、普拉娜或服务器默认人设。参见[普拉娜和本机试玩](docs/PLANA_PERSONA.md)。
+
+本机体验：安装依赖后，在根目录运行 `npm run preview:local`。预览只使用示例回复，无真实模型调用。
+
 - **BA Next 前端**：统一聊天工作区、模型切换、会话归档、持久输入区、固定设置侧栏、几何装饰及低动效模式。参见[前端设计与测试](docs/BA_NEXT_FRONTEND.md)。
 - **动态阿罗娜人设**：细化角色身份、情绪转换、语言及任务边界。参见[人设说明](docs/ARONA_PERSONA.md)。
 - **Persona Lab**：12 种合成多轮场景、多模型、新旧提示词配对、匿名评审与 HTML 报告。参见[评测工具使用说明](tools/persona-eval/README.md)。

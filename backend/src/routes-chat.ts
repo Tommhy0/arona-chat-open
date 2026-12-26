@@ -181,6 +181,7 @@ import {
   getActiveWorkspaceId,
   formatSystemPromptDateTime,
   buildInjectedSystemPrompt,
+  isChatPersona,
   normalizePasskeyRpName,
   normalizePasskeyRpId,
   normalizePasskeyOrigin,
@@ -239,12 +240,15 @@ app.post("/api/chat/stream", async (c) => {
     }>;
     new_session?: boolean;
     model?: string;
+    persona?: unknown;
     regenerate_user_message_id?: string;
     request_source?: string;
     max_output_tokens_override?: number;
     client_request_id?: string;
   }>();
 
+  const persona = body.persona === undefined ? "default" : body.persona;
+  if (!isChatPersona(persona)) return c.json({ error: "Invalid persona selection." }, 400);
   const sessionId = body.session_id?.trim();
   let message = body.message?.trim() ?? "";
   const regenerateUserMessageId = body.regenerate_user_message_id?.trim() ?? "";
@@ -468,7 +472,7 @@ app.post("/api/chat/stream", async (c) => {
 
   openRouterMessages.unshift({
     role: "system",
-    content: await buildInjectedSystemPrompt(db, c.env, auth.sub),
+    content: await buildInjectedSystemPrompt(db, c.env, auth.sub, persona),
   });
 
   const hasPdfAttachment = historyItems.some((item) =>
@@ -545,6 +549,7 @@ app.post("/api/chat/stream", async (c) => {
         new_session: newSession,
         client_request_id: clientRequestId || null,
         open_router_messages: openRouterMessages,
+        persona,
         upstream_request_body: upstreamRequestBody,
         selected_model: selectedModel,
         chat_settings: chatSettings,

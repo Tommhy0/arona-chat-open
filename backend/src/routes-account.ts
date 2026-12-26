@@ -1795,6 +1795,7 @@ app.get("/api/sessions/:id/messages", async (c) => {
       content: msg.content,
       model: msg.model,
       reasoning_summary: msg.reasoning_summary,
+      persona: msg.persona ?? null,
       created_at: msg.created_at,
       attachments: allowAttachments ? (msg.attachments ?? []) : [],
     }));
