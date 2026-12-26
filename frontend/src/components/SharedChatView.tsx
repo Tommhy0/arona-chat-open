@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { AlertCircle, ArrowLeft, Brain, Check, Copy, FileText } from "lucide-react";
-import type { Message, SharedChatData } from "@arona-chat/shared";
+import { AlertCircle, ArrowLeft, Check, Copy, FileText } from "lucide-react";
+import { stripThinkingContent, type Message, type SharedChatData } from "@arona-chat/shared";
 import { LazyMarkdown } from "./LazyMarkdown";
 import { normalizeMessageMarkdown } from "../utils/normalizeMarkdown";
 import { API_URL } from "../config";
@@ -123,10 +123,11 @@ export function SharedChatView({ token }: { token: string }) {
 function SharedMessageRow({ message, allowAttachments }: { message: Message; allowAttachments: boolean }) {
   const isUser = message.role === "user";
   const [copied, setCopied] = useState(false);
+  const displayContent = isUser ? message.content || "" : stripThinkingContent(message.content || "");
 
   const handleCopy = () => {
-    if (!message.content) return;
-    void navigator.clipboard.writeText(message.content);
+    if (!displayContent) return;
+    void navigator.clipboard.writeText(displayContent);
     setCopied(true);
     window.setTimeout(() => setCopied(false), 1800);
   };
@@ -143,17 +144,8 @@ function SharedMessageRow({ message, allowAttachments }: { message: Message; all
           <span className="arona-msg__author">{isUser ? "老师" : personaName(message.persona)}</span>
           {formattedTime ? <span className="arona-msg__time">{formattedTime}</span> : null}
         </div>
-        {!isUser && message.reasoning_summary ? (
-          <details className="arona-reasoning">
-            <summary>
-              <Brain size={14} aria-hidden="true" />
-              <span>思考过程</span>
-            </summary>
-            <pre>{message.reasoning_summary}</pre>
-          </details>
-        ) : null}
         <div className="arona-markdown">
-          <LazyMarkdown content={normalizeMessageMarkdown(message.content || "")} />
+          <LazyMarkdown content={normalizeMessageMarkdown(displayContent)} />
         </div>
         {allowAttachments && message.attachments && message.attachments.length > 0 ? (
           <div className="arona-msg-attachments">

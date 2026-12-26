@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { Bot, Menu, Sparkles } from "lucide-react";
+import { Bot, Sparkles } from "lucide-react";
 import type { ChatPersona, ModelOption } from "@arona-chat/shared";
 import { PERSONA_CHOICES } from "../utils/persona";
 import { BaDialog } from "./BaDialog";
@@ -35,8 +35,6 @@ declare global {
 type HeaderProps = {
   title: string;
   workspace: string;
-  sidebarOpen: boolean;
-  onToggleSidebar: () => void;
   models: ModelOption[];
   selectedModel: string;
   modelBusy: boolean;
@@ -51,8 +49,6 @@ type HeaderProps = {
 export function BaHeader({
   title,
   workspace,
-  sidebarOpen,
-  onToggleSidebar,
   models,
   selectedModel,
   modelBusy,
@@ -90,18 +86,6 @@ export function BaHeader({
   return (
     <header className="arona-header">
       <div className="arona-brand-plate">
-        <button
-          type="button"
-          className="ba-button ba-button--flat ba-button--secondary ba-button--icon arona-sidebar-toggle"
-          onClick={onToggleSidebar}
-          aria-label={sidebarOpen ? "收起会话侧栏" : "展开会话侧栏"}
-          aria-controls="chat-history"
-          aria-expanded={sidebarOpen}
-          title={sidebarOpen ? "收起会话侧栏" : "展开会话侧栏"}
-        >
-          <Menu size={20} aria-hidden="true" />
-        </button>
-
         <div className="arona-brand-logo-wrap">
           <img
             data-ba-brand-logo="true"
@@ -171,11 +155,6 @@ export function BaHeader({
             ))}
           </select>
         </label>
-
-        <span className={`arona-status-pill${sending ? " is-busy" : ""}`} role="status" aria-live="polite">
-          <i aria-hidden="true" />
-          <span>{sending ? "回复中" : "就绪"}</span>
-        </span>
       </div>
 
       {/* Strict AA standalone quick-tools slanted plate (quick-tools.md) */}
@@ -358,9 +337,9 @@ export function BaHelpDialog({ open, onClose }: { open: boolean; onClose: () => 
       </div>
 
       <div className="ba-option-group">
-        <h3 className="ba-option-title">接入自有大模型 API 密钥</h3>
+        <h3 className="ba-option-title">接入自有大模型 API 密钥与用量查看</h3>
         <p className="ba-help">
-          打开右上角「设置 → API 密钥与厂商」，点击任意主流厂商预设即可自动填好端点与协议（支持直接填写 <code>/v1</code> 基础地址），可一键「测试连接」并直接「拉取模型列表」加入对话。
+          点击右上角「设置」按钮：在「API 与厂商」页签可一键套用主流厂商预设、测试连接并拉取模型；当前会话与累计 Token 用量统一收纳在「设置 → 用量统计」中。
         </p>
       </div>
     </BaDialog>

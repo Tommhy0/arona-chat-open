@@ -2,8 +2,10 @@ import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
-import type {
-  AiModel,
+import {
+  ThinkingStreamFilter,
+  stripThinkingContent,
+  type AiModel,
   AiProvider,
   AiProviderProtocol,
   ChatGenerationSettings,
@@ -734,7 +736,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     });
 
     let fullContent = "";
-    let fullReasoning = "";
+    const thinkingFilter = new ThinkingStreamFilter();
 
     try {
       const response = await fetch(url, {
@@ -767,7 +769,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
       if (contentType.includes("application/json") && !contentType.includes("text/event-stream")) {
         const json = (await response.json()) as Record<string, unknown>;
         const nonStream = extractNonStreamCompletion(protocol, json, upstreamModel);
-        fullContent = nonStream.text;
+        fullContent = stripThinkingContent(nonStream.text);
         if (nonStream.usage) {
           if (typeof nonStream.usage.prompt_tokens === "number") usagePrompt = nonStream.usage.prompt_tokens;
           if (typeof nonStream.usage.completion_tokens === "number") usageCompletion = nonStream.usage.completion_tokens;
@@ -799,13 +801,13 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
             return;
           }
           const ev = parser.parseJsonPayload(parsed);
+          // Strictly suppress ALL reasoning/thinking fields & open-source <think> blocks
           if (ev.contentDelta) {
-            fullContent += ev.contentDelta;
-            emitJobEvent(job, "content_delta", { content_delta: ev.contentDelta });
-          }
-          if (ev.reasoningDelta) {
-            fullReasoning += ev.reasoningDelta;
-            emitJobEvent(job, "reasoning_delta", { reasoning_delta: ev.reasoningDelta });
+            const visible = thinkingFilter.push(ev.contentDelta);
+            if (visible) {
+              fullContent += visible;
+              emitJobEvent(job, "content_delta", { content_delta: visible });
+            }
           }
           if (ev.error) {
             throw new Error(ev.error);
@@ -828,6 +830,11 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
         if (sseBuffer.trim()) {
           handleSseBlock(sseBuffer);
         }
+        const trailingVisible = thinkingFilter.flush();
+        if (trailingVisible) {
+          fullContent += trailingVisible;
+          emitJobEvent(job, "content_delta", { content_delta: trailingVisible });
+        }
 
         const parsedUsage = parser.getUsage();
         if (parsedUsage) {
@@ -838,8 +845,9 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
         }
       }
 
-      if (!fullContent.trim() && fullReasoning.trim()) {
-        fullContent = "（模型仅输出了思考过程，未返回正文内容。）";
+      fullContent = stripThinkingContent(fullContent);
+      if (!fullContent.trim()) {
+        fullContent = "（模型未返回正文内容。）";
         emitJobEvent(job, "content_delta", { content_delta: fullContent });
       }
 
@@ -859,7 +867,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
         created_at: Date.now(),
         model: `${provider.name} / ${model.model_id}`,
         persona: persona ?? "default",
-        reasoning_summary: fullReasoning.trim() || null,
+        reasoning_summary: null,
       };
       state.messages[sessionId] = [...(state.messages[sessionId] ?? []), assistantMsg];
 
@@ -896,7 +904,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
             created_at: Date.now(),
             model: `${provider.name} / ${model.model_id}`,
             persona: persona ?? "default",
-            reasoning_summary: fullReasoning.trim() || null,
+            reasoning_summary: null,
           };
           state.messages[sessionId] = [...(state.messages[sessionId] ?? []), partialMsg];
           saveState();

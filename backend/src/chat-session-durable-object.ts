@@ -231,6 +231,7 @@ import {
   type GenericChatMessage,
   type GenericToolDefinition,
 } from "./llm-adapter";
+import { ThinkingStreamFilter, stripThinkingContent } from "@arona-chat/shared";
 import { createOpenRouter } from "@openrouter/ai-sdk-provider";
 import { streamText } from "ai";
 
@@ -982,24 +983,23 @@ export class ChatSessionDurableObject {
         } as any);
 
         let fullResponse = "";
-        let reasoningSummary = "";
+        const sdkThinkingFilter = new ThinkingStreamFilter();
 
         for await (const part of sdkResult.fullStream) {
           const rawPart = part as any;
           if (rawPart.type === "text-delta") {
             const delta = rawPart.textDelta;
             if (delta) {
-              fullResponse += delta;
-              job.updated_at = Date.now();
-              await this.appendEvent(job.job_id, "content_delta", { content_delta: delta });
+              const visible = sdkThinkingFilter.push(delta);
+              if (visible) {
+                fullResponse += visible;
+                job.updated_at = Date.now();
+                await this.appendEvent(job.job_id, "content_delta", { content_delta: visible });
+              }
             }
           } else if (rawPart.type === "reasoning") {
-            const delta = rawPart.reasoningDelta;
-            if (delta) {
-              reasoningSummary += delta;
-              job.updated_at = Date.now();
-              await this.appendEvent(job.job_id, "reasoning_delta", { reasoning_delta: delta });
-            }
+            // Thinking display strictly disabled across all models
+            job.updated_at = Date.now();
           } else if (rawPart.type === "error") {
             throw rawPart.error;
           } else if (rawPart.type === "finish") {
@@ -1015,15 +1015,20 @@ export class ChatSessionDurableObject {
             }
           }
         }
+        const trailingSdk = sdkThinkingFilter.flush();
+        if (trailingSdk) {
+          fullResponse += trailingSdk;
+          await this.appendEvent(job.job_id, "content_delta", { content_delta: trailingSdk });
+        }
 
-        lastFullResponse = fullResponse;
-        lastReasoningSummary = reasoningSummary;
+        lastFullResponse = stripThinkingContent(fullResponse);
+        lastReasoningSummary = "";
 
         if (lastFullResponse.trim().length > 0) {
           const assistantMessageId = crypto.randomUUID();
           await db
             .prepare("INSERT INTO messages (id, session_id, role, content, model, reasoning_summary, persona, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-            .bind(assistantMessageId, payload.session_id, "assistant", lastFullResponse, finalResponseModel, lastReasoningSummary.trim() || null, payload.persona ?? null, Date.now())
+            .bind(assistantMessageId, payload.session_id, "assistant", lastFullResponse, finalResponseModel, null, payload.persona ?? null, Date.now())
             .run();
           if (payload.new_session) {
             const firstUserMsg = payload.history_items?.find((item) => item.role === "user");
@@ -1234,6 +1239,7 @@ export class ChatSessionDurableObject {
           (upstreamReaderError as any).upstream_status = upstream.status;
           throw upstreamReaderError;
         }
+        const sseThinkingFilter = new ThinkingStreamFilter();
         const processParsedChunk = async (parsed: any) => {
           const chunk = sseParser.parseJsonPayload(parsed);
           if (chunk.error) {
@@ -1245,14 +1251,16 @@ export class ChatSessionDurableObject {
             responseModel = chunk.model;
           }
           if (chunk.contentDelta) {
-            fullResponse += chunk.contentDelta;
-            job.updated_at = Date.now();
-            await this.appendEvent(job.job_id, "content_delta", { content_delta: chunk.contentDelta });
+            const visible = sseThinkingFilter.push(chunk.contentDelta);
+            if (visible) {
+              fullResponse += visible;
+              job.updated_at = Date.now();
+              await this.appendEvent(job.job_id, "content_delta", { content_delta: visible });
+            }
           }
           if (chunk.reasoningDelta) {
-            reasoningSummary += chunk.reasoningDelta;
+            // Thinking display strictly disabled across all models
             job.updated_at = Date.now();
-            await this.appendEvent(job.job_id, "reasoning_delta", { reasoning_delta: chunk.reasoningDelta });
           }
           if (chunk.usage) {
             const parsedUsage = parseOpenRouterUsage(chunk.usage);
@@ -1317,6 +1325,13 @@ export class ChatSessionDurableObject {
           upstreamReader.releaseLock();
         }
 
+        const trailingSse = sseThinkingFilter.flush();
+        if (trailingSse) {
+          fullResponse += trailingSse;
+          await this.appendEvent(job.job_id, "content_delta", { content_delta: trailingSse });
+        }
+        fullResponse = stripThinkingContent(fullResponse);
+
         const finalChunkUsage = sseParser.getUsage();
         if (!usage && finalChunkUsage) {
           usage = parseOpenRouterUsage(finalChunkUsage);
@@ -1331,7 +1346,7 @@ export class ChatSessionDurableObject {
         }
         finalResponseModel = responseModel;
         lastFullResponse = fullResponse;
-        lastReasoningSummary = reasoningSummary;
+        lastReasoningSummary = "";
 
         if (toolCalls.length > 0) {
           const activeToolCalls = toolCalls.filter((tc) => tc.function.name);
@@ -1376,7 +1391,7 @@ export class ChatSessionDurableObject {
         const assistantMessageId = crypto.randomUUID();
         await db
           .prepare("INSERT INTO messages (id, session_id, role, content, model, reasoning_summary, persona, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-          .bind(assistantMessageId, payload.session_id, "assistant", lastFullResponse, finalResponseModel, lastReasoningSummary.trim() || null, payload.persona ?? null, Date.now())
+          .bind(assistantMessageId, payload.session_id, "assistant", lastFullResponse, finalResponseModel, null, payload.persona ?? null, Date.now())
           .run();
         if (payload.new_session) {
           const firstUserMsg = payload.history_items?.find((item) => item.role === "user");

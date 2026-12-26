@@ -379,7 +379,6 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
     previewStreamCancelRequested = true;
     abortActiveChatStream();
     const partial = get().streamingMessage;
-    const partialReasoning = get().streamingReasoning;
     const currentSessionId = get().sessionId;
     const token = get().token;
     if (currentSessionId && !get().previewMode && token) {
@@ -403,7 +402,7 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
         created_at: Date.now(),
         model: get().selectedModel,
         persona,
-        reasoning_summary: partialReasoning.trim() || null,
+        reasoning_summary: null,
       };
       set((state) => ({
         messages: [...state.messages, partialMessage],
@@ -639,7 +638,7 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
           created_at: Date.now(),
           model: get().selectedModel,
           persona,
-          reasoning_summary: streamResult.reasoning.trim() || null,
+          reasoning_summary: null,
         };
       }
 
@@ -879,7 +878,7 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
         created_at: Date.now(),
         model: get().selectedModel,
         persona,
-        reasoning_summary: streamResult.reasoning.trim() || null,
+        reasoning_summary: null,
       };
 
       set((state) => {

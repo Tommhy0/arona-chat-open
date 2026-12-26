@@ -58,7 +58,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     endpoint: "https://api.anthropic.com/v1/messages",
     protocol: "anthropic",
     keyPlaceholder: "sk-ant-api03-...",
-    hint: "原生 Messages 协议，自动附带 x-api-key、anthropic-version 与 Extended Thinking。",
+    hint: "原生 Messages 协议，自动附带 x-api-key 与 anthropic-version 请求头（自动隐藏内部思考过程）。",
     sampleModels: [
       { id: "claude-sonnet-4-5", name: "Claude Sonnet 4.5", input: 3, output: 15 },
       { id: "claude-opus-4-1", name: "Claude Opus 4.1", input: 15, output: 75 },
@@ -72,7 +72,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     endpoint: "https://generativelanguage.googleapis.com/v1beta",
     protocol: "gemini",
     keyPlaceholder: "AIzaSy...",
-    hint: "原生 AI Studio 协议，自动使用 x-goog-api-key 并分离思考过程 (thought)。",
+    hint: "原生 AI Studio 协议，自动使用 x-goog-api-key，并隐藏内部思考内容仅输出最终答复。",
     sampleModels: [
       { id: "gemini-2.5-pro", name: "Gemini 2.5 Pro", input: 1.25, output: 10 },
       { id: "gemini-2.5-flash", name: "Gemini 2.5 Flash", input: 0.3, output: 2.5 },
@@ -86,7 +86,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     endpoint: "https://api.deepseek.com/v1",
     protocol: "openai-chat",
     keyPlaceholder: "sk-...",
-    hint: "完整支持 deepseek-reasoner 的 reasoning_content 思考流，自动过滤不兼容字段。",
+    hint: "完整兼容 deepseek-chat / deepseek-reasoner，自动过滤不兼容字段并隐藏思考过程。",
     sampleModels: [
       { id: "deepseek-chat", name: "DeepSeek V3 (Chat)", input: 0.27, output: 1.1 },
       { id: "deepseek-reasoner", name: "DeepSeek R1 (Reasoner)", input: 0.55, output: 2.19 },
@@ -152,7 +152,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     endpoint: "https://api.siliconflow.cn/v1",
     protocol: "openai-chat",
     keyPlaceholder: "sk-...",
-    hint: "支持直接拉取模型列表与 DeepSeek/Qwen 思考链。",
+    hint: "支持直接拉取模型列表，自动屏蔽 DeepSeek / Qwen 等开源模型的思考过程标签。",
     sampleModels: [
       { id: "deepseek-ai/DeepSeek-V3", name: "DeepSeek-V3", input: 0.28, output: 1.1 },
       { id: "deepseek-ai/DeepSeek-R1", name: "DeepSeek-R1", input: 0.55, output: 2.2 },

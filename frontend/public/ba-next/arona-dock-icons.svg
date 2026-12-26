@@ -40,14 +40,15 @@
     <path d="M17 19h9" stroke="#FFFFFF" stroke-width="1.9" stroke-linecap="round" opacity=".88"/>
   </symbol>
 
-  <!-- 系统设置 (Settings) -->
-  <symbol id="dock-settings" viewBox="0 0 64 64">
+  <!-- 对话附件 (Attachments) -->
+  <symbol id="dock-attachments" viewBox="0 0 64 64">
     <ellipse cx="32" cy="57" rx="17" ry="3.2" fill="#2D4C72" opacity=".16"/>
-    <rect x="11" y="13" width="42" height="38" rx="8" fill="url(#aronaDockPaper)" stroke="#467A99" stroke-width="2.4" stroke-linejoin="round"/>
-    <path d="M19 24h26M19 33h26M19 42h26" stroke="#A5BFCC" stroke-width="2.6" stroke-linecap="round"/>
-    <circle cx="27" cy="24" r="5" fill="url(#aronaDockSky)" stroke="#467A99" stroke-width="2.2"/>
-    <circle cx="40" cy="33" r="5" fill="url(#aronaDockSky)" stroke="#467A99" stroke-width="2.2"/>
-    <circle cx="25" cy="42" r="5" fill="url(#aronaDockSky)" stroke="#467A99" stroke-width="2.2"/>
-    <path d="M17 18h10" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" opacity=".9"/>
+    <path d="M16 12a5 5 0 0 1 5-5h17l11 11v29a5 5 0 0 1-5 5H21a5 5 0 0 1-5-5V12z" fill="url(#aronaDockPaper)" stroke="#467A99" stroke-width="2.4" stroke-linejoin="round"/>
+    <path d="M38 7v9a2 2 0 0 0 2 2h9L38 7z" fill="url(#aronaDockSky)" stroke="#467A99" stroke-width="2.3" stroke-linejoin="round"/>
+    <path d="M22 25h14M22 32h18" stroke="#467A99" stroke-width="2.2" stroke-linecap="round"/>
+    <rect x="20" y="37" width="14" height="10" rx="2.5" fill="url(#aronaDockSky)" stroke="#467A99" stroke-width="2"/>
+    <circle cx="44" cy="42" r="9.5" fill="url(#aronaDockSky)" stroke="#467A99" stroke-width="2.3"/>
+    <path d="M40.5 43.2l4.8-4.8a2.7 2.7 0 0 1 3.8 3.8l-5.7 5.7a4.2 4.2 0 0 1-5.9-5.9l5.2-5.2" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M22 13h9" stroke="#FFFFFF" stroke-width="1.9" stroke-linecap="round" opacity=".85"/>
   </symbol>
 </svg>

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, lazy, Suspense } from "react";
 import { useShallow } from "zustand/react/shallow";
 import type { FormEvent, UIEvent } from "react";
-import { FolderOpen, MessageSquarePlus, MoreHorizontal, Pin, Search, Settings2, X } from "lucide-react";
+import { MoreHorizontal, Pin, Search, X } from "lucide-react";
 import { useAuth } from "@clerk/clerk-react";
 import type { ChatPersona } from "@arona-chat/shared";
 import { BootLoader } from "./components/BootLoader";
@@ -24,8 +24,6 @@ const SettingsPanel = lazy(() => import("./components/SettingsPanel").then((m) =
 const ShareModal = lazy(() => import("./components/ShareModal").then((m) => ({ default: m.ShareModal })));
 
 type ChatRoute = { kind: "new" } | { kind: "session"; sessionId: string };
-const formatBottomCurrency = (value: number): string =>
-  `$${Number(value || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const CHAT_NEW_PATH = "/chat/new";
 const SESSION_LIST_ITEM_HEIGHT = 44;
 const SESSION_LIST_ITEM_GAP = 6;
@@ -73,8 +71,6 @@ function App() {
   const sessionListScrollTopRef = useRef(0);
   const sessionListScrollFrameRef = useRef<number | null>(null);
   const hasPlayedEntryAnimation = useRef(false);
-  const usageUpdateTimerRef = useRef<number | null>(null);
-  const lastUsageUpdateAtRef = useRef(0);
   const routeSyncReadyRef = useRef(false);
 
   const clerk = IS_CLERK_AVAILABLE ? useAuth() : null;
@@ -108,9 +104,7 @@ function App() {
     dailyUsageDate,
     userLimits,
     sessionUsage,
-    messages,
     sendingMessage,
-    streamingMessage,
     models,
     selectedModel,
     selectedPersona,
@@ -215,9 +209,7 @@ function App() {
       dailyUsageDate: state.dailyUsageDate,
       userLimits: state.userLimits,
       sessionUsage: state.sessionUsage,
-      messages: state.messages,
       sendingMessage: state.sendingMessage,
-      streamingMessage: state.streamingMessage,
       models: state.models,
       selectedModel: state.selectedModel,
       selectedPersona: state.selectedPersona,
@@ -550,44 +542,6 @@ function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [authenticated, triggerNewSession]);
 
-  const [displayedSessionUsage, setDisplayedSessionUsage] = useState(sessionUsage);
-
-  useEffect(
-    () => () => {
-      if (usageUpdateTimerRef.current !== null) window.clearTimeout(usageUpdateTimerRef.current);
-    },
-    [],
-  );
-
-  useEffect(() => {
-    const applyUpdate = () => {
-      setDisplayedSessionUsage(sessionUsage);
-      lastUsageUpdateAtRef.current = Date.now();
-      usageUpdateTimerRef.current = null;
-    };
-    const now = Date.now();
-    const elapsed = now - lastUsageUpdateAtRef.current;
-    const minInterval = 500;
-    if (lastUsageUpdateAtRef.current === 0 || elapsed >= minInterval) {
-      if (usageUpdateTimerRef.current !== null) {
-        window.clearTimeout(usageUpdateTimerRef.current);
-        usageUpdateTimerRef.current = null;
-      }
-      applyUpdate();
-      return;
-    }
-    if (usageUpdateTimerRef.current !== null) window.clearTimeout(usageUpdateTimerRef.current);
-    usageUpdateTimerRef.current = window.setTimeout(applyUpdate, minInterval - elapsed);
-  }, [sessionUsage]);
-
-  const visibleMessageCount = messages.filter((item) => item.role !== "system").length;
-  const hasConversationStarted = visibleMessageCount > 0 || sendingMessage || streamingMessage.length > 0;
-
-  const tokenCount = Math.max(0, Number(displayedSessionUsage.total_tokens || 0));
-  const bottomCostText = formatBottomCurrency(displayedSessionUsage.total_cost_usd);
-  const bottomUsageSimpleText = `TOKENS ${tokenCount.toLocaleString()}`;
-  const bottomUsageDetailText = `TOKENS ${tokenCount.toLocaleString()} · ${bottomCostText}`;
-
   const closeRenameDialog = () => {
     setRenameSessionTarget(null);
     setRenameTitleInput("");
@@ -757,7 +711,7 @@ function App() {
               <img src={profile?.avatar_url || "/ba/arona-logo.jpg"} alt="老师头像" />
               <div>
                 <strong>{profile?.username || "老师"}</strong>
-                <span>SCHALE · {activeWorkspaceName}</span>
+                <span>SCHALE 终端</span>
               </div>
             </div>
             <button
@@ -769,43 +723,6 @@ function App() {
               <X size={18} aria-hidden="true" />
             </button>
           </header>
-
-          <div className="arona-sidebar__actions">
-            <button type="button" className="ba-button ba-button--block" onClick={triggerNewSession}>
-              <MessageSquarePlus size={16} aria-hidden="true" />
-              <span>开启新对话</span>
-            </button>
-            <div className="arona-sidebar__quickrow">
-              <button
-                type="button"
-                className="ba-button ba-button--secondary ba-button--flat ba-button--sm"
-                onClick={openLibraryModal}
-              >
-                <FolderOpen size={14} aria-hidden="true" />
-                <span>资料库</span>
-              </button>
-              <button
-                type="button"
-                className="ba-button ba-button--secondary ba-button--flat ba-button--sm"
-                onClick={openAttachmentsModal}
-              >
-                <FolderOpen size={14} aria-hidden="true" />
-                <span>附件</span>
-              </button>
-              <button
-                type="button"
-                className="ba-button ba-button--secondary ba-button--flat ba-button--sm"
-                onClick={() => {
-                  setAttachmentLibraryOpen(false);
-                  setLibraryOpen(false);
-                  setSettingsOpen(true);
-                }}
-              >
-                <Settings2 size={14} aria-hidden="true" />
-                <span>设置</span>
-              </button>
-            </div>
-          </div>
 
           <div className="arona-sidebar__search">
             <Search size={14} aria-hidden="true" className="arona-sidebar__search-icon" />
@@ -949,7 +866,7 @@ function App() {
               </>
             ) : (
               <div className="ba-content-empty" style={{ margin: "0.5rem 0" }}>
-                {sessionSearch.trim() ? "没有匹配的会话记录" : "点击上方「开启新对话」开始聊天"}
+                {sessionSearch.trim() ? "没有匹配的会话记录" : "点击底栏「新对话」开始聊天"}
               </div>
             )}
           </div>
@@ -966,8 +883,6 @@ function App() {
           <BaHeader
             title={activeSessionTitle}
             workspace={activeWorkspaceName}
-            sidebarOpen={sidebarOpen}
-            onToggleSidebar={() => setSidebarOpen((current) => !current)}
             models={models}
             selectedModel={selectedModel}
             persona={selectedPersona}
@@ -997,19 +912,11 @@ function App() {
             </section>
 
             <BottomDock
+              sidebarOpen={sidebarOpen}
               onToggleSidebar={() => setSidebarOpen((current) => !current)}
               onNewSession={triggerNewSession}
               onOpenLibrary={openLibraryModal}
-              onToggleSettings={() => {
-                setAttachmentLibraryOpen(false);
-                setLibraryOpen(false);
-                setSettingsOpen((current) => !current);
-              }}
-              showUsageInfo={hasConversationStarted}
-              usageOpacity={hasConversationStarted ? 1 : 0}
-              usageSimpleText={bottomUsageSimpleText}
-              usageDetailText={bottomUsageDetailText}
-              usageCurrencyText={bottomCostText}
+              onOpenAttachments={openAttachmentsModal}
             />
           </Suspense>
         </main>
@@ -1032,6 +939,7 @@ function App() {
             open={settingsOpen}
             profile={profile}
             usage={usage}
+            sessionUsage={sessionUsage}
             dailyUsage={dailyUsage}
             dailyUsageDate={dailyUsageDate}
             userLimits={userLimits}
@@ -1063,14 +971,6 @@ function App() {
                 await uploadAvatar(file);
               } catch (error) {
                 pushToast(error instanceof Error ? error.message : "上传头像失败。", "error");
-              }
-            }}
-            onSetModel={async (nextModel) => {
-              try {
-                await setSelectedModel(nextModel);
-                pushToast("已更新默认模型。", "success");
-              } catch (error) {
-                pushToast(error instanceof Error ? error.message : "更新模型失败。", "error");
               }
             }}
             onSetTitleModel={async (nextModel) => {
@@ -1167,8 +1067,6 @@ function App() {
             onUpdateAiModel={updateAiModel}
             onDeleteAiModel={deleteAiModel}
             onFetchUpstreamModels={fetchUpstreamModels}
-            onOpenAttachments={openAttachmentsModal}
-            onOpenLibrary={openLibraryModal}
             onLogout={async () => {
               try {
                 if (signOut) await signOut();

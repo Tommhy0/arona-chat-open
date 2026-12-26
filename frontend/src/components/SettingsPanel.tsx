@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent, ReactNode } from "react";
 import {
   SYSTEM_PROMPT_TIMEZONE_OPTIONS,
@@ -71,6 +71,7 @@ type SettingsPanelProps = {
   schemaVersion: number;
   profile: UserProfile | null;
   usage: UsageSummary | null;
+  sessionUsage: { total_tokens: number; total_cost_usd: number };
   dailyUsage: UsageSummary | null;
   dailyUsageDate: string | null;
   userLimits: UserLimitsStatus | null;
@@ -87,7 +88,6 @@ type SettingsPanelProps = {
   onClose: () => void;
   onSaveProfile: (payload: ProfileUpdatePayload) => Promise<void>;
   onUploadAvatar: (file: File) => Promise<void>;
-  onSetModel: (model: string) => Promise<void>;
   onSetTitleModel: (model: string) => Promise<void>;
   onSaveChatSettings: (payload: Partial<ChatGenerationSettings>) => Promise<void>;
   onSetLogLevel: (level: LogLevel) => Promise<void>;
@@ -145,8 +145,6 @@ type SettingsPanelProps = {
     userId: string,
     payload: { daily_budget_enabled?: boolean; daily_budget_usd?: number },
   ) => Promise<void>;
-  onOpenAttachments?: () => void;
-  onOpenLibrary?: () => void;
   onLogout?: () => Promise<void>;
 };
 
@@ -170,10 +168,10 @@ const PROTOCOL_BADGE_LABEL: Record<string, string> = {
 const TAB_SUBTITLES: Record<SettingsTab, string> = {
   profile: "管理个人资料、发送快捷键、时区与工作区",
   appearance: "切换主题配色、消息边框与几何背景动效",
-  model: "配置默认对话模型、推理强度、预算与联网搜索",
+  model: "配置自动命名模型、推理强度、预算与联网搜索",
   providers: "一键预设主流大模型 API 密钥，测试连通性并拉取模型",
   users: "管理员权限委派、每日限额与全员调用概览",
-  usage: "查看每日配额、Token 消耗与各模型账单明细",
+  usage: "查看当前会话、每日配额、Token 消耗与各模型账单明细",
   advanced: "附件压缩、载荷传输格式、数据校准与系统信息",
 };
 
@@ -191,6 +189,7 @@ export const SettingsPanel = ({
   schemaVersion,
   profile,
   usage,
+  sessionUsage,
   dailyUsage,
   dailyUsageDate,
   userLimits,
@@ -207,7 +206,6 @@ export const SettingsPanel = ({
   onClose,
   onSaveProfile,
   onUploadAvatar,
-  onSetModel,
   onSetTitleModel,
   onSaveChatSettings,
   onSetLogLevel,
@@ -237,12 +235,17 @@ export const SettingsPanel = ({
   onRefreshAdminUsers,
   onUpdateUserPermissions,
   onUpdateUserBudget,
-  onOpenAttachments,
-  onOpenLibrary,
   onLogout,
 }: SettingsPanelProps) => {
   const [activeTab, setActiveTab] = useState<SettingsTab>("profile");
   const [narrowTabs, setNarrowTabs] = useState(() => window.matchMedia("(max-width: 520px)").matches);
+  const paneRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (paneRef.current) {
+      paneRef.current.scrollTop = 0;
+    }
+  }, [activeTab, open]);
 
   useEffect(() => {
     const query = window.matchMedia("(max-width: 520px)");
@@ -256,7 +259,6 @@ export const SettingsPanel = ({
   const [dynamicBackground, setDynamicBackground] = useState(profile?.dynamic_background ?? true);
   const [sendShortcut, setSendShortcut] = useState<"ctrl_enter" | "enter">(profile?.send_shortcut ?? "ctrl_enter");
   const [conversationLibraryEnabled, setConversationLibraryEnabled] = useState(profile?.conversation_library_enabled ?? true);
-  const [model, setModel] = useState(selectedModel);
   const [titleModelOption, setTitleModelOption] = useState(titleModel);
   const [serviceTier, setServiceTier] = useState<ServiceTier>(chatSettings.service_tier);
   const [reasoningEffort, setReasoningEffort] = useState<ReasoningEffort>(chatSettings.reasoning_effort);
@@ -321,10 +323,6 @@ export const SettingsPanel = ({
     setSendShortcut(profile?.send_shortcut ?? "ctrl_enter");
     setConversationLibraryEnabled(profile?.conversation_library_enabled ?? true);
   }, [profile?.username, profile?.dynamic_background, profile?.send_shortcut, profile?.conversation_library_enabled]);
-
-  useEffect(() => {
-    setModel(selectedModel);
-  }, [selectedModel]);
 
   useEffect(() => {
     setTitleModelOption(titleModel);
@@ -402,10 +400,10 @@ export const SettingsPanel = ({
   }, [selectedProviderForModel, activePreset]);
 
   const sortedModels = useMemo(() => {
-    const current = models.find((item) => item.id === model);
-    const rest = models.filter((item) => item.id !== model);
+    const current = models.find((item) => item.id === selectedModel);
+    const rest = models.filter((item) => item.id !== selectedModel);
     return current ? [current, ...rest] : models;
-  }, [models, model]);
+  }, [models, selectedModel]);
 
   const titleModelOptions = useMemo(() => {
     if (sortedModels.some((item) => item.id === titleModelOption)) {
@@ -617,6 +615,7 @@ export const SettingsPanel = ({
           </nav>
 
           <div
+            ref={paneRef}
             className="ba-options-pane"
             id="ba-settings-panel"
             role="tabpanel"
@@ -988,48 +987,27 @@ export const SettingsPanel = ({
               {activeTab === "model" && (
                 <>
                   <section className="ba-option-group">
-                    <h3 className="ba-option-title">默认模型选择</h3>
-                    <div className="arona-form-grid-2">
-                      <label className="ba-field">
-                        <span>对话模型</span>
-                        <select
-                          className="ba-input"
-                          value={model}
-                          onChange={(event) => {
-                            const val = event.target.value;
-                            setModel(val);
-                            void onSetModel(val);
-                          }}
-                        >
-                          {sortedModels.map((item) => (
-                            <option key={item.id} value={item.id}>
-                              {item.name}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-
-                      <label className="ba-field">
-                        <span>自动命名标题模型</span>
-                        <select
-                          className="ba-input"
-                          value={titleModelOption}
-                          onChange={(event) => {
-                            const val = event.target.value;
-                            setTitleModelOption(val);
-                            void onSetTitleModel(val);
-                          }}
-                        >
-                          {titleModelOptions.map((item) => (
-                            <option key={`title-${item.id}`} value={item.id}>
-                              {item.name}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                    </div>
+                    <h3 className="ba-option-title">标题与模型说明</h3>
+                    <label className="ba-field">
+                      <span>自动命名标题模型</span>
+                      <select
+                        className="ba-input"
+                        value={titleModelOption}
+                        onChange={(event) => {
+                          const val = event.target.value;
+                          setTitleModelOption(val);
+                          void onSetTitleModel(val);
+                        }}
+                      >
+                        {titleModelOptions.map((item) => (
+                          <option key={`title-${item.id}`} value={item.id}>
+                            {item.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
                     <p className="ba-help">
-                      可在「API 与厂商」页签添加任意主流大模型密钥和自定义模型，添加后会立即出现在此下拉列表中。
+                      当前对话模型可在主界面顶栏直接切换；如需新增模型，请前往「API 与厂商」页签添加。
                     </p>
                   </section>
 
@@ -1037,7 +1015,7 @@ export const SettingsPanel = ({
                     <h3 className="ba-option-title">推理与输出参数</h3>
                     <div className="arona-form-grid-2">
                       <label className="ba-field">
-                        <span>推理强度 (Reasoning Effort)</span>
+                        <span>内部推理强度 (Reasoning Effort)</span>
                         <select
                           className="ba-input"
                           value={reasoningEffort}
@@ -1077,6 +1055,9 @@ export const SettingsPanel = ({
                         />
                       </label>
                     </div>
+                    <p className="ba-help">
+                      所有模型的思考过程（含开源模型思考标签）均默认屏蔽，仅展示最终答复。
+                    </p>
 
                     <label className="ba-field">
                       <span>OpenRouter 服务等级 (仅 OpenRouter 生效)</span>
@@ -1865,6 +1846,23 @@ export const SettingsPanel = ({
               {activeTab === "usage" && (
                 <>
                   <section className="ba-option-group">
+                    <h3 className="ba-option-title">当前会话用量</h3>
+                    <div className="arona-stat-grid arona-stat-grid--2">
+                      <div className="arona-stat-tile">
+                        <span>当前会话 Tokens</span>
+                        <strong>{Math.max(0, Number(sessionUsage?.total_tokens ?? 0)).toLocaleString()}</strong>
+                      </div>
+                      <div className="arona-stat-tile">
+                        <span>当前会话估算费用</span>
+                        <strong>{formatUsd(sessionUsage?.total_cost_usd ?? 0)}</strong>
+                      </div>
+                    </div>
+                    <p className="ba-help">
+                      为保持对话界面清爽，所有 Token 消耗与费用明细均统一收纳于本页签内查看。
+                    </p>
+                  </section>
+
+                  <section className="ba-option-group">
                     <h3 className="ba-option-title">今日预算进度（UTC {usageDate}）</h3>
                     <div className="arona-progress-head">
                       <span>已用 {formatUsd(usageSpentUsd)} / 预算 {formatUsd(usageBudgetUsd)}</span>
@@ -1955,35 +1953,25 @@ export const SettingsPanel = ({
               {/* ───────── ADVANCED & SYSTEM ───────── */}
               {activeTab === "advanced" && (
                 <>
-                  <section className="ba-option-group">
-                    <h3 className="ba-option-title">文件与会话操作</h3>
-                    <div className="arona-row-actions">
-                      {onOpenAttachments ? (
-                        <button type="button" className="ba-button ba-button--secondary" onClick={onOpenAttachments}>
-                          <FolderOpen size={15} aria-hidden="true" />
-                          <span>对话附件管理</span>
-                        </button>
-                      ) : null}
-                      {onOpenLibrary ? (
-                        <button type="button" className="ba-button ba-button--secondary" onClick={onOpenLibrary}>
-                          <FolderOpen size={15} aria-hidden="true" />
-                          <span>打开资料库</span>
-                        </button>
-                      ) : null}
-                      {IS_DESKTOP_APP ? (
-                        <button type="button" className="ba-button ba-button--secondary" onClick={() => void openDesktopDataDir()}>
-                          <FolderOpen size={15} aria-hidden="true" />
-                          <span>打开本地数据目录</span>
-                        </button>
-                      ) : null}
-                      {onLogout && !IS_DESKTOP_APP ? (
-                        <button type="button" className="ba-button ba-button--outline arona-btn-warn" onClick={() => void onLogout()}>
-                          <LogOut size={15} aria-hidden="true" />
-                          <span>退出登录</span>
-                        </button>
-                      ) : null}
-                    </div>
-                  </section>
+                  {IS_DESKTOP_APP || (onLogout && !IS_DESKTOP_APP) ? (
+                    <section className="ba-option-group">
+                      <h3 className="ba-option-title">{IS_DESKTOP_APP ? "本地目录" : "账号会话"}</h3>
+                      <div className="arona-row-actions">
+                        {IS_DESKTOP_APP ? (
+                          <button type="button" className="ba-button ba-button--secondary" onClick={() => void openDesktopDataDir()}>
+                            <FolderOpen size={15} aria-hidden="true" />
+                            <span>打开本地数据目录</span>
+                          </button>
+                        ) : null}
+                        {onLogout && !IS_DESKTOP_APP ? (
+                          <button type="button" className="ba-button ba-button--outline arona-btn-warn" onClick={() => void onLogout()}>
+                            <LogOut size={15} aria-hidden="true" />
+                            <span>退出登录</span>
+                          </button>
+                        ) : null}
+                      </div>
+                    </section>
+                  ) : null}
 
                   <section className="ba-option-group">
                     <h3 className="ba-option-title">图片压缩与附件请求模式</h3>

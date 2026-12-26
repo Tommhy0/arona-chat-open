@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState, memo } from "react";
 import { useShallow } from "zustand/react/shallow";
 import type { MouseEvent } from "react";
-import { ArrowDown, Brain, Check, ChevronLeft, ChevronRight, Copy, FileText, Quote, RefreshCw } from "lucide-react";
-import type { ChatPersona, Message, MessageAttachment } from "@arona-chat/shared";
+import { ArrowDown, Check, ChevronLeft, ChevronRight, Copy, FileText, Quote, RefreshCw } from "lucide-react";
+import { stripThinkingContent, type ChatPersona, type Message, type MessageAttachment } from "@arona-chat/shared";
 import { useStore } from "../store/useStore";
 import { personaName } from "../utils/persona";
 import { LazyMarkdown } from "./LazyMarkdown";
@@ -281,6 +281,7 @@ const AssistantMessageRow = memo(
   }) => {
     const [copied, setCopied] = useState(false);
     const message = group.messages[selectedIndex];
+    const displayContent = useMemo(() => stripThinkingContent(message.content), [message.content]);
     const messageTime = formatMessageTime(message.created_at);
     const canSwitchVersion = group.messages.length > 1;
     const isLatestVersion = selectedIndex >= group.messages.length - 1;
@@ -295,20 +296,10 @@ const AssistantMessageRow = memo(
             {messageTime ? <span className="arona-msg__time">{messageTime}</span> : null}
           </div>
 
-          {message.reasoning_summary ? (
-            <details className="arona-reasoning">
-              <summary>
-                <Brain size={14} aria-hidden="true" />
-                <span>思考过程</span>
-              </summary>
-              <pre>{message.reasoning_summary}</pre>
-            </details>
-          ) : null}
-
           <MessageAttachments attachments={message.attachments ?? []} />
 
           <div className="arona-markdown" onMouseUp={(event) => onCaptureSelection(event, message.id)}>
-            <LazyMarkdown content={normalizeMessageMarkdown(message.content)} />
+            <LazyMarkdown content={normalizeMessageMarkdown(displayContent)} />
           </div>
 
           <div className="arona-msg__actions">
@@ -317,7 +308,7 @@ const AssistantMessageRow = memo(
               className="ba-button ba-button--ghost ba-button--sm arona-msg-btn"
               aria-label="复制回复"
               onClick={() => {
-                onCopyText(message.content);
+                onCopyText(displayContent);
                 setCopied(true);
                 window.setTimeout(() => setCopied(false), 1600);
               }}
@@ -396,8 +387,6 @@ export const ChatSession = ({ onScrollYChange }: ChatSessionProps) => {
     sessionId,
     messages,
     streamingMessage,
-    streamingReasoning,
-    streamingThinkingTopic,
     streamingPersona,
     selectedPersona,
     streamRecovery,
@@ -415,8 +404,6 @@ export const ChatSession = ({ onScrollYChange }: ChatSessionProps) => {
       sessionId: state.sessionId,
       messages: state.messages,
       streamingMessage: state.streamingMessage,
-      streamingReasoning: state.streamingReasoning,
-      streamingThinkingTopic: state.streamingThinkingTopic,
       streamingPersona: state.streamingPersona,
       selectedPersona: state.selectedPersona,
       streamRecovery: state.streamRecovery,
@@ -450,10 +437,9 @@ export const ChatSession = ({ onScrollYChange }: ChatSessionProps) => {
   const lastMessageIsAssistant = lastVisibleMessage?.role === "assistant";
   const activeStreamFailure = streamFailure?.session_id === sessionId ? streamFailure : null;
   const hasStreamingAssistant =
-    (sendingMessage || streamingMessage.length > 0 || streamingReasoning.length > 0 || streamingThinkingTopic.length > 0 || Boolean(activeStreamFailure)) &&
-    !lastMessageIsAssistant;
+    (sendingMessage || streamingMessage.length > 0 || Boolean(activeStreamFailure)) && !lastMessageIsAssistant;
   const streamFailureBody = activeStreamFailure
-    ? activeStreamFailure.content.trim() || activeStreamFailure.error
+    ? stripThinkingContent(activeStreamFailure.content).trim() || activeStreamFailure.error
     : "";
   const hasRegenerateInProgress = loadingMessages || sendingMessage || hasStreamingAssistant;
   const activeRecovery = streamRecovery?.session_id === sessionId ? streamRecovery : null;
@@ -487,10 +473,10 @@ export const ChatSession = ({ onScrollYChange }: ChatSessionProps) => {
       return;
     }
 
-    if ((streamingMessage || streamingReasoning) && !isUserScrolledUp) {
+    if (streamingMessage && !isUserScrolledUp) {
       bottomRef.current?.scrollIntoView({ behavior: "auto" });
     }
-  }, [sessionId, visibleMessages.length, streamingMessage, streamingReasoning, isUserScrolledUp]);
+  }, [sessionId, visibleMessages.length, streamingMessage, isUserScrolledUp]);
 
   useEffect(() => {
     return () => {
@@ -562,7 +548,7 @@ export const ChatSession = ({ onScrollYChange }: ChatSessionProps) => {
 
   const starterCards = STARTER_CARDS[selectedPersona] || STARTER_CARDS.default;
   const streamingDisplay = useMemo(
-    () => truncateIncompleteMathBlocks(streamingMessage),
+    () => truncateIncompleteMathBlocks(stripThinkingContent(streamingMessage)),
     [streamingMessage],
   );
 
@@ -665,15 +651,6 @@ export const ChatSession = ({ onScrollYChange }: ChatSessionProps) => {
                   <span className="arona-msg__author">{personaName(streamingPersona)}</span>
                   <span className="ba-error">回复中断（未保存）</span>
                 </div>
-                {activeStreamFailure.reasoning ? (
-                  <details className="arona-reasoning" open>
-                    <summary>
-                      <Brain size={14} aria-hidden="true" />
-                      <span>思考过程</span>
-                    </summary>
-                    <pre>{activeStreamFailure.reasoning}</pre>
-                  </details>
-                ) : null}
                 <div className="arona-markdown">
                   <LazyMarkdown content={normalizeMessageMarkdown(streamFailureBody)} />
                 </div>
@@ -739,19 +716,9 @@ export const ChatSession = ({ onScrollYChange }: ChatSessionProps) => {
                   <span className="arona-msg__author">{personaName(streamingPersona ?? selectedPersona)}</span>
                   <span className="arona-streaming-badge">
                     <span className="ba-spinner" aria-hidden="true" />
-                    <span>{streamingThinkingTopic && !streamingMessage ? streamingThinkingTopic : "思考与生成中…"}</span>
+                    <span>正在生成回复…</span>
                   </span>
                 </div>
-
-                {streamingReasoning ? (
-                  <details className="arona-reasoning" open={!streamingMessage}>
-                    <summary>
-                      <Brain size={14} aria-hidden="true" />
-                      <span>思考过程（实时）</span>
-                    </summary>
-                    <pre>{streamingReasoning}</pre>
-                  </details>
-                ) : null}
 
                 {streamingDisplay ? (
                   <div className="arona-markdown is-streaming">

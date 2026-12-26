@@ -771,7 +771,7 @@ export function buildChatRequestBody(params: BuildChatRequestParams): Record<str
       const budget = reasoningEffortToBudget(reasoningEffort);
       if (budget) {
         generationConfig.thinkingConfig = {
-          includeThoughts: true,
+          includeThoughts: false,
           thinkingBudget: budget,
         };
       }

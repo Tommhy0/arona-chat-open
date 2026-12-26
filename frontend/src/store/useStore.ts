@@ -342,7 +342,6 @@ export const buildPreviewMessages = (): Record<string, Message[]> => {
         id: "preview-m6", session_id: PREVIEW_SESSION_ID_2, role: "assistant",
         content: "**Blue Archive** is set in **Kivotos**, a vast city-state governed entirely by students. The story centers on **Schale**, a special task force that resolves crises across the city.\n\nKey factions:\n- **Trinity General School** — A religious institution known for discipline and faith\n- **Millennium Science School** — A technology-focused academy driven by innovation\n- **Gehenna Academy** — A chaotic school with a delinquent culture\n- **Abydos High School** — A remote, nearly abandoned school in the desert\n\nThe **Sensei** (the player) serves as advisor to Schale, and **Arona** is the AI system of the Schale terminal — that's me! 🎮",
         attachments: [], created_at: now - 1_690_000, model: "openrouter/auto",
-        reasoning_summary: "The user asked about Blue Archive lore. I should summarize the key world-building elements concisely.",
       },
     ],
   };
@@ -1284,15 +1283,7 @@ export const consumeChatStream = async (
           }
         }
         if (type === "reasoning_delta") {
-          let piece = "";
-          const rawDelta = eventPayload.reasoning_delta !== undefined ? eventPayload.reasoning_delta : payload.reasoning_delta;
-          if (rawDelta !== undefined && rawDelta !== null) {
-            piece = String(rawDelta);
-          }
-          if (piece) {
-            streamedReasoning += piece;
-            scheduleUpdate(streamedContent, streamedReasoning);
-          }
+          // Thinking display strictly disabled across all models
         }
         if (type === "job_failed") {
           failure = typeof eventPayload.error === "string" ? eventPayload.error : "Streaming failed.";

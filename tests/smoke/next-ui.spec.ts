@@ -41,13 +41,22 @@ for (const viewport of viewports) {
     const logoWidth = await brandLogos.evaluate((img: HTMLImageElement) => img.naturalWidth);
     expect(logoWidth).toBeGreaterThan(200);
 
-    // 2. Independent AA .ba-quick top-right tool card
+    // 2. Independent AA .ba-quick top-right tool card (SOLE Settings entry in main UI)
     await expect(page.locator(".ba-quick.arona-quick-tools")).toBeVisible();
     await expect(page.locator(".ba-quick.arona-quick-tools .ba-quick__option")).toBeVisible();
+    await expect(page.getByRole("button", { name: "打开设置" })).toHaveCount(1);
 
-    // 3. Half-raised bottom action dock (.ba-float-dock[data-ba-dock="actions"]), 4 items, no yellow underline
+    // 2b. Zero duplicate controls in header/sidebar and zero token usage pills in main workspace
+    await expect(page.locator(".arona-sidebar-toggle")).toHaveCount(0);
+    await expect(page.locator(".arona-status-pill")).toHaveCount(0);
+    await expect(page.locator(".arona-sidebar__actions")).toHaveCount(0);
+    await expect(page.locator(".arona-usage-pill")).toHaveCount(0);
+    await expect(page.locator(".arona-clock-pill")).toHaveCount(0);
+
+    // 3. Half-raised bottom action dock (.ba-float-dock[data-ba-dock="actions"]), 4 unique items, no yellow underline
     const dockButtons = page.locator('.ba-float-dock[data-ba-dock="actions"] > button');
     await expect(dockButtons).toHaveCount(4);
+    await expect(dockButtons).toHaveText(["会话", "新对话", "资料库", "附件"]);
     await expect(page.locator(".arona-composer")).toBeVisible();
 
     // Zero horizontal overflow
@@ -75,17 +84,18 @@ for (const viewport of viewports) {
     await model.selectOption("openai/gpt-4o");
     await expect(model).toHaveValue("openai/gpt-4o");
 
-    // 6. Native <dialog class="ba-theme ba-dialog"> Settings modal
-    const settingsButton = page.locator('.ba-float-dock[data-ba-dock="actions"] > button').filter({ hasText: "设置" });
+    // 6. Native <dialog class="ba-theme ba-dialog"> Settings modal (opened from the sole top-right AA button)
+    const settingsButton = page.getByRole("button", { name: "打开设置" });
     await settingsButton.click();
     const settingsDialog = page.locator("dialog.ba-dialog.arona-settings-dialog[open]");
     await expect(settingsDialog).toBeVisible();
     await page.waitForTimeout(380);
 
-    // Switch to Model tab and verify body-only scrolling (header/footer/nav stay fixed)
+    // Switch to Model tab and verify body-only scrolling (header/footer/nav stay fixed) and no duplicate chat model select
     const modelTab = page.getByRole("tab", { name: "模型与生成" });
     await modelTab.click();
     await expect(modelTab).toHaveAttribute("aria-selected", "true");
+    await expect(settingsDialog.getByText("所有模型的思考过程")).toBeVisible();
 
     const nav = settingsDialog.locator(".ba-options-nav");
     const pane = settingsDialog.locator(".ba-options-pane");
@@ -112,7 +122,21 @@ for (const viewport of viewports) {
     }
     await shot(page, `settings-${viewport.width}`);
 
+    // Verify Token usage lives exclusively inside Settings -> 用量统计 (including 当前会话用量)
+    await page.getByRole("tab", { name: "用量统计" }).click();
+    await expect(settingsDialog.getByRole("heading", { name: "当前会话用量" })).toBeVisible();
+    await expect(settingsDialog.getByText("当前会话 Tokens")).toBeVisible();
+    if (viewport.width === 1440) {
+      await shot(page, "usage-1440");
+    }
+
+    // Verify Advanced tab has zero duplicate attachments/library buttons
+    await page.getByRole("tab", { name: "高级与数据" }).click();
+    await expect(settingsDialog.getByRole("button", { name: "对话附件管理" })).toHaveCount(0);
+    await expect(settingsDialog.getByRole("button", { name: "打开资料库" })).toHaveCount(0);
+
     // Keyboard tab navigation & Escape close + focus restoration
+    await modelTab.click();
     await modelTab.focus();
     await page.keyboard.press(viewport.width <= 520 ? "ArrowLeft" : "ArrowUp");
     await expect(page.getByRole("tab", { name: "界面外观" })).toHaveAttribute("aria-selected", "true");
@@ -120,13 +144,16 @@ for (const viewport of viewports) {
     await expect(settingsDialog).toHaveCount(0);
     await expect(settingsButton).toBeFocused();
 
-    // 7. Send chat message and verify rendered bubbles
+    // 7. Send chat message and verify rendered bubbles, ZERO thinking blocks, ZERO token pills in main workspace
     await page.getByRole("textbox", { name: "输入消息" }).fill("Synthetic frontend response test");
     await page.getByRole("button", { name: "发送消息" }).click();
     await expect(page.locator(".arona-msg.is-user")).toContainText("Synthetic frontend response test");
     await expect(page.locator(".arona-msg.is-assistant")).toBeVisible();
     await expect(page.locator(".arona-msg.is-assistant")).toContainText(/preview|预览/i, { timeout: 15000 });
     await expect(page.getByRole("button", { name: "发送消息" })).toBeVisible({ timeout: 20000 });
+    await expect(page.locator(".arona-reasoning")).toHaveCount(0);
+    await expect(page.locator(".arona-usage-pill")).toHaveCount(0);
+    await expect(page.locator("main")).not.toContainText("TOKENS");
     await shot(page, `chat-${viewport.width}`);
   });
 }
@@ -185,6 +212,11 @@ test("history search, rename dialog, library, attachments, and help modal", asyn
   await expect(page.locator(".arona-session-item")).toHaveCount(1);
   await search.fill("");
 
+  // Open existing preview session with lore reply & confirm ZERO thinking blocks are shown
+  await page.getByRole("button", { name: "Blue Archive Lore Discussion" }).click();
+  await expect(page.locator(".arona-msg.is-assistant").first()).toBeVisible();
+  await expect(page.locator(".arona-reasoning")).toHaveCount(0);
+
   // Open existing preview session & rename via native <dialog>
   await page.getByRole("button", { name: "Welcome to SCHALE Terminal" }).click();
   await expect(page.locator(".arona-location__title")).toContainText("Welcome to SCHALE Terminal");
@@ -198,18 +230,27 @@ test("history search, rename dialog, library, attachments, and help modal", asyn
   await renameDialog.getByRole("button", { name: "保存" }).click();
   await expect(page.locator(".arona-location__title")).toContainText("什亭之匣重命名会话");
 
-  // Attachments & Library native dialogs
-  await page.locator(".arona-sidebar__quickrow").getByRole("button", { name: "附件" }).click();
+  // Attachments & Library native dialogs opened directly from the overhauled bottom dock
+  const dock = page.locator('.ba-float-dock[data-ba-dock="actions"]');
+  await dock.getByRole("button", { name: "附件" }).click();
   await expect(page.locator('dialog.ba-dialog[open][aria-label="对话附件"]')).toBeVisible();
   await page.keyboard.press("Escape");
 
-  await page.locator(".arona-sidebar__quickrow").getByRole("button", { name: "资料库" }).click();
+  await dock.getByRole("button", { name: "资料库" }).click();
   await expect(page.locator('dialog.ba-dialog[open][aria-label="资料库"]')).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.locator("dialog.ba-dialog[open]")).toHaveCount(0);
 
+  // Sidebar toggle via bottom dock "会话"
+  const historyBtn = dock.getByRole("button", { name: "会话" });
+  await expect(historyBtn).toHaveAttribute("aria-expanded", "true");
+  await historyBtn.click();
+  await expect(historyBtn).toHaveAttribute("aria-expanded", "false");
+  await historyBtn.click();
+  await expect(historyBtn).toHaveAttribute("aria-expanded", "true");
+
   // New chat via bottom dock
-  await page.locator('.ba-float-dock[data-ba-dock="actions"] > button').filter({ hasText: "新对话" }).click();
+  await dock.getByRole("button", { name: "新对话" }).click();
   await expect(page.locator(".arona-welcome")).toBeVisible();
 });
 

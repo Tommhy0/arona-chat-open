@@ -33,6 +33,26 @@ function createMockUpstream() {
           return;
         }
         res.writeHead(200, { "Content-Type": "text/event-stream; charset=utf-8" });
+        if (parsed?.model === "qwen3-oss-think") {
+          res.write(
+            `data: ${JSON.stringify({ choices: [{ delta: { content: "<th" } }] })}\n\n`,
+          );
+          res.write(
+            `data: ${JSON.stringify({ choices: [{ delta: { content: "ink>开源模型隐藏思考过程</th" } }] })}\n\n`,
+          );
+          res.write(
+            `data: ${JSON.stringify({ choices: [{ delta: { content: "ink>\n\n老师，开源模型已就绪！" } }] })}\n\n`,
+          );
+          res.write(
+            `data: ${JSON.stringify({
+              choices: [],
+              usage: { prompt_tokens: 40, completion_tokens: 10, total_tokens: 50 },
+            })}\n\n`,
+          );
+          res.write("data: [DONE]\n\n");
+          res.end();
+          return;
+        }
         res.write(
           `data: ${JSON.stringify({ choices: [{ delta: { reasoning_content: "先确认老师的问题。" } }] })}\n\n`,
         );
@@ -211,7 +231,8 @@ test("desktop local server supports auth, provider test, file upload, OpenAI/Ant
       { headers: { Authorization: `Bearer ${token}` } },
     );
     const sseText = await sseRes.text();
-    assert.match(sseText, /先确认老师的问题/);
+    assert.doesNotMatch(sseText, /reasoning_delta/);
+    assert.doesNotMatch(sseText, /先确认老师的问题/);
     assert.match(sseText, /老师，阿罗娜收到啦/);
     assert.match(sseText, /"type":"job_completed"/);
 
@@ -265,14 +286,49 @@ test("desktop local server supports auth, provider test, file upload, OpenAI/Ant
         { headers: { Authorization: `Bearer ${token}` } },
       )
     ).text();
-    assert.match(planaSse, /校验边界条件/);
+    assert.doesNotMatch(planaSse, /reasoning_delta/);
+    assert.doesNotMatch(planaSse, /校验边界条件/);
     assert.match(planaSse, /老师，普拉娜确认完成/);
     const antReq = upstream.getRequests().find((r) => r.url === "/v1/messages" && r.body?.stream === true);
     assert.equal(antReq?.headers["x-api-key"], "sk-ant-test-000011112222");
     assert.equal(antReq?.headers["anthropic-version"], "2023-06-01");
     assert.match(antReq?.body.system, /Plana/);
 
-    // 7. Restart desktop server on same dataDir and verify full persistence
+    // 6b. Open-source model emitting chunk-split <think>...</think> tags must have all thinking stripped
+    const ossModel = (await (
+      await fetch(`${desktop.url}/api/settings/ai-models`, {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify({
+          provider_id: provJson.id,
+          model_id: "qwen3-oss-think",
+          name: "Qwen3 Local OSS",
+        }),
+      })
+    ).json()) as any;
+    const ossSub = (await (
+      await fetch(`${desktop.url}/api/chat/stream`, {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify({
+          session_id: "sess-oss",
+          message: "开源模型测试",
+          persona: "arona",
+          model: ossModel.id,
+        }),
+      })
+    ).json()) as any;
+    const ossSse = await (
+      await fetch(
+        `${desktop.url}/api/chat/stream/events?session_id=sess-oss&job_id=${encodeURIComponent(ossSub.job_id)}&cursor=`,
+        { headers: { Authorization: `Bearer ${token}` } },
+      )
+    ).text();
+    assert.doesNotMatch(ossSse, /开源模型隐藏思考过程/);
+    assert.doesNotMatch(ossSse, /<think>/);
+    assert.match(ossSse, /老师，开源模型已就绪/);
+
+    // 7. Restart desktop server on same dataDir and verify full persistence + zero reasoning_summary
     await desktop.close();
     desktop = await startLocalServer({ dataDir, frontendDir, authToken: token, version: "1.0.0" });
 
@@ -280,10 +336,16 @@ test("desktop local server supports auth, provider test, file upload, OpenAI/Ant
     const msgsJson = (await msgsRes.json()) as any;
     assert.equal(msgsJson.messages.length, 2);
     assert.equal(msgsJson.messages[1].content, "老师，阿罗娜收到啦！");
+    assert.equal(msgsJson.messages[1].reasoning_summary, null);
+
+    const ossMsgsRes = await fetch(`${desktop.url}/api/sessions/sess-oss/messages`, { headers: authHeaders });
+    const ossMsgsJson = (await ossMsgsRes.json()) as any;
+    assert.equal(ossMsgsJson.messages[1].content, "老师，开源模型已就绪！");
+    assert.equal(ossMsgsJson.messages[1].reasoning_summary, null);
 
     const usageRes = await fetch(`${desktop.url}/api/stats/usage`, { headers: authHeaders });
     const usageJson = (await usageRes.json()) as any;
-    assert.equal(usageJson.summary.total_tokens, 250);
+    assert.equal(usageJson.summary.total_tokens, 300);
   } finally {
     await desktop.close();
     await upstream.close();

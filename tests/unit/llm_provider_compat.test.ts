@@ -200,7 +200,7 @@ test("request body avoids cross-provider unsupported parameters and formats each
   const contents = geminiBody.contents as any[];
   assert.equal(contents.length, 3);
   assert.equal(contents[1].role, "model");
-  assert.deepEqual((geminiBody.generationConfig as any).thinkingConfig, { includeThoughts: true, thinkingBudget: 2048 });
+  assert.deepEqual((geminiBody.generationConfig as any).thinkingConfig, { includeThoughts: false, thinkingBudget: 2048 });
 
   // 6. OpenAI Responses API uses output_text for assistant history turns
   const respBody = buildChatRequestBody({
