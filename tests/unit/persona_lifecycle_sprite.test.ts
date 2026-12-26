@@ -5,14 +5,27 @@ import path from "node:path";
 import crypto from "node:crypto";
 import {
   ARONA_ANGRY_OVERLAY,
+  ARONA_MILK_OVERLAY,
+  ARONA_NAP_OVERLAY,
   ARONA_SPRITE_MANIFEST,
+  ARONA_STARTLED_OVERLAY,
+  DUO_INTERACTION_OVERLAY,
   PERSONA_VISUAL_ASSETS,
+  PLANA_SIT_OVERLAY,
   PLANA_SPRITE_MANIFEST,
   getPersonaVisualAsset,
   resolvePersonaSpritePlayback,
   resolvePlaybackFrameRect,
   type PersonaVisualMode,
 } from "../../frontend/src/utils/personaAssets";
+import {
+  createInitialIdleState,
+  getIdleActionCopy,
+  interruptIdleAction,
+  selectNextIdleAction,
+  startIdleAction,
+  triggerWakeFromNap,
+} from "../../frontend/src/utils/personaIdleScheduler";
 import {
   advanceSubmittingToThinking,
   advanceToResponding,
@@ -242,4 +255,146 @@ test("request lifecycle transitions and session/persona isolation work across al
 
   const defCopy = getPersonaPhaseCopy("default", "thinking");
   assert.doesNotMatch(defCopy.title + defCopy.subtitle, /阿罗娜|普拉娜/);
+});
+
+test("all 5 new original fan-art idle strips match verified SHA-256, PNG dimensions, and manifest frames", () => {
+  const personasDir = path.join(process.cwd(), "frontend", "public", "ba-next", "personas");
+
+  const stripSpecs = [
+    {
+      relPng: ["arona", "arona-nap-strip.png"],
+      relJson: ["arona", "arona-nap-manifest.json"],
+      overlay: ARONA_NAP_OVERLAY,
+      width: 192 * 6,
+      height: 208,
+      stateKey: "nap",
+      loop: true,
+    },
+    {
+      relPng: ["arona", "arona-startled-strip.png"],
+      relJson: ["arona", "arona-startled-manifest.json"],
+      overlay: ARONA_STARTLED_OVERLAY,
+      width: 192 * 6,
+      height: 208,
+      stateKey: "startled",
+      loop: false,
+    },
+    {
+      relPng: ["arona", "arona-milk-strip.png"],
+      relJson: ["arona", "arona-milk-manifest.json"],
+      overlay: ARONA_MILK_OVERLAY,
+      width: 192 * 6,
+      height: 208,
+      stateKey: "milk",
+      loop: true,
+    },
+    {
+      relPng: ["plana", "plana-sit-strip.png"],
+      relJson: ["plana", "plana-sit-manifest.json"],
+      overlay: PLANA_SIT_OVERLAY,
+      width: 192 * 6,
+      height: 208,
+      stateKey: "sit",
+      loop: true,
+    },
+    {
+      relPng: ["duo", "duo-interaction-strip.png"],
+      relJson: ["duo", "duo-interaction-manifest.json"],
+      overlay: DUO_INTERACTION_OVERLAY,
+      width: 320 * 6,
+      height: 208,
+      stateKey: "duo",
+      loop: false,
+    },
+  ];
+
+  for (const spec of stripSpecs) {
+    const png = sha256File(path.join(personasDir, ...spec.relPng));
+    assert.equal(png.sha256, spec.overlay.sourceSha256, `${spec.stateKey} SHA mismatch`);
+    assert.equal(png.buf.readUInt32BE(16), spec.width, `${spec.stateKey} width mismatch`);
+    assert.equal(png.buf.readUInt32BE(20), spec.height, `${spec.stateKey} height mismatch`);
+
+    const manifest = JSON.parse(fs.readFileSync(path.join(personasDir, ...spec.relJson), "utf8"));
+    assert.equal(manifest.sourceSha256, spec.overlay.sourceSha256);
+    assert.equal(manifest.state, spec.stateKey);
+    assert.equal(manifest.loop, spec.loop);
+    assert.equal(manifest.frames.length, 6);
+    assert.deepEqual(manifest.frames, spec.overlay.frames);
+  }
+
+  // Verify playback resolution for Arona & Plana extended modes
+  const arona = PERSONA_VISUAL_ASSETS.arona;
+  const plana = PERSONA_VISUAL_ASSETS.plana;
+  assert.equal(resolvePersonaSpritePlayback(arona, "nap")!.sheetUrl, "/ba-next/personas/arona/arona-nap-strip.png");
+  assert.equal(resolvePersonaSpritePlayback(arona, "startled")!.loop, false);
+  assert.equal(resolvePersonaSpritePlayback(arona, "milk")!.sheetUrl, "/ba-next/personas/arona/arona-milk-strip.png");
+  assert.equal(resolvePersonaSpritePlayback(arona, "strollRight")!.clipName, "runningRight");
+  assert.equal(resolvePersonaSpritePlayback(arona, "strollLeft")!.clipName, "runningLeft");
+
+  const duoPb = resolvePersonaSpritePlayback(arona, "duo")!;
+  assert.equal(duoPb.cell.width, 320);
+  assert.equal(duoPb.cell.height, 208);
+  assert.equal(resolvePersonaSpritePlayback(plana, "duo")!.sheetUrl, "/ba-next/personas/duo/duo-interaction-strip.png");
+  assert.equal(resolvePersonaSpritePlayback(plana, "sit")!.sheetUrl, "/ba-next/personas/plana/plana-sit-strip.png");
+  assert.equal(resolvePersonaSpritePlayback(plana, "happy")!.frames[0].rowIndex, 8);
+});
+
+test("personaIdleScheduler enforces persona scope, cooldowns, mutex, click wakeup, interrupt, and NEVER triggers angry", () => {
+  // Arona eligible actions across repeated rolls
+  let aronaState = createInitialIdleState("arona", 1000);
+  const seenArona = new Set<string>();
+  let clock = 1000;
+  for (let i = 0; i < 60; i += 1) {
+    clock += 60_000;
+    const picked = selectNextIdleAction(aronaState, clock, () => ((i * 37) % 100) / 100);
+    assert.ok(picked);
+    assert.notEqual(picked.definition.kind, "sit");
+    assert.notEqual(picked.definition.kind as string, "angry");
+    assert.notEqual(picked.definition.kind as string, "startled");
+    // Must not repeat the exact previous action
+    assert.notEqual(picked.definition.kind, aronaState.lastAction);
+    seenArona.add(picked.definition.kind);
+    aronaState = startIdleAction(aronaState, picked.definition.kind, clock, () => 0.5);
+  }
+  assert.ok(seenArona.has("nap"));
+  assert.ok(seenArona.has("milk"));
+  assert.ok(seenArona.has("duo"));
+  assert.ok(seenArona.has("teleport"));
+
+  // Plana eligible actions never include Arona-only nap/milk/stroll
+  let planaState = createInitialIdleState("plana", 1000);
+  const seenPlana = new Set<string>();
+  clock = 1000;
+  for (let i = 0; i < 60; i += 1) {
+    clock += 60_000;
+    const picked = selectNextIdleAction(planaState, clock, () => ((i * 29) % 100) / 100);
+    assert.ok(picked);
+    assert.ok(!["nap", "milk", "stroll", "angry", "startled"].includes(picked.definition.kind));
+    seenPlana.add(picked.definition.kind);
+    planaState = startIdleAction(planaState, picked.definition.kind, clock, () => 0.5);
+  }
+  assert.ok(seenPlana.has("sit"));
+  assert.ok(seenPlana.has("duo"));
+  assert.ok(seenPlana.has("teleport"));
+
+  // Click/tap nap -> startled wakeup only works for sleeping Arona
+  const napping = startIdleAction(createInitialIdleState("arona", 5000), "nap", 5000);
+  assert.equal(napping.action, "nap");
+  assert.ok(getIdleActionCopy("arona", "nap")?.hint);
+  const woken = triggerWakeFromNap(napping, 7000);
+  assert.equal(woken.action, "startled");
+  assert.ok((woken.cooldownUntil.nap ?? 0) > 7000);
+
+  // Triggering wake on awake Arona or sitting Plana is a safe no-op
+  const milkArona = startIdleAction(createInitialIdleState("arona", 5000), "milk", 5000);
+  assert.equal(triggerWakeFromNap(milkArona, 6000), milkArona);
+  const sittingPlana = startIdleAction(createInitialIdleState("plana", 5000), "sit", 5000);
+  assert.equal(triggerWakeFromNap(sittingPlana, 6000), sittingPlana);
+
+  // Typing / request start immediately interrupts leisure action
+  const interrupted = interruptIdleAction(napping, "arona", 6500);
+  assert.equal(interrupted.action, "none");
+  const swapped = interruptIdleAction(napping, "plana", 6600);
+  assert.equal(swapped.persona, "plana");
+  assert.equal(swapped.action, "none");
 });

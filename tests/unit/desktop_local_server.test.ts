@@ -356,6 +356,153 @@ test("desktop local server supports auth, provider test, file upload, OpenAI/Ant
     const usageRes = await fetch(`${desktop.url}/api/stats/usage`, { headers: authHeaders });
     const usageJson = (await usageRes.json()) as any;
     assert.equal(usageJson.summary.total_tokens, 300);
+
+    // 8. Profile persona_idle_actions_enabled persists cleanly across restart
+    const putProf = await fetch(`${desktop.url}/api/profile`, {
+      method: "PUT",
+      headers: authHeaders,
+      body: JSON.stringify({ persona_idle_actions_enabled: false }),
+    });
+    assert.equal(putProf.status, 200);
+    const putProfJson = (await putProf.json()) as any;
+    assert.equal(putProfJson.profile.persona_idle_actions_enabled, false);
+
+    // 9. Add a second turn in sess-1, then FORK from turn 1 assistant reply:
+    //    - Must copy ONLY turn 1 (2 messages) including attachment reference
+    //    - Must NOT copy turn 2 (future messages)
+    //    - Must keep parent sess-1 intact (4 messages)
+    const turn2Sub = (await (
+      await fetch(`${desktop.url}/api/chat/stream`, {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify({
+          session_id: "sess-1",
+          message: "第二轮问题，分支不应复制我",
+          persona: "arona",
+          model: modelJson.id,
+        }),
+      })
+    ).json()) as any;
+    await (
+      await fetch(
+        `${desktop.url}/api/chat/stream/events?session_id=sess-1&job_id=${encodeURIComponent(turn2Sub.job_id)}&cursor=`,
+        { headers: { Authorization: `Bearer ${token}` } },
+      )
+    ).text();
+
+    const parentMsgsBefore = ((await (await fetch(`${desktop.url}/api/sessions/sess-1/messages`, { headers: authHeaders })).json()) as any)
+      .messages;
+    assert.equal(parentMsgsBefore.length, 4);
+    const forkAnchorId = parentMsgsBefore[1].id;
+
+    const forkRes = await fetch(`${desktop.url}/api/sessions/sess-1/fork`, {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({ message_id: forkAnchorId }),
+    });
+    assert.equal(forkRes.status, 200);
+    const forkJson = (await forkRes.json()) as any;
+    assert.equal(forkJson.session.parent_session_id, "sess-1");
+    assert.equal(forkJson.session.forked_from_message_id, forkAnchorId);
+    assert.equal(forkJson.messages.length, 2);
+    assert.equal(forkJson.messages[0].attachments.length, 1);
+    assert.equal(forkJson.messages[0].attachments[0].file_name, "notes.txt");
+    assert.doesNotMatch(JSON.stringify(forkJson.messages), /分支不应复制我/);
+
+    const parentMsgsAfterFork = ((await (await fetch(`${desktop.url}/api/sessions/sess-1/messages`, { headers: authHeaders })).json()) as any)
+      .messages;
+    assert.equal(parentMsgsAfterFork.length, 4);
+
+    // 10. BTW side chat streams independently with thinking stripped & NEVER pollutes parent session
+    const btwRes = await fetch(`${desktop.url}/api/chat/btw/stream`, {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({
+        session_id: "sess-1",
+        anchor_messages: [
+          { role: "user", content: parentMsgsBefore[0].content },
+          { role: "assistant", content: parentMsgsBefore[1].content },
+        ],
+        btw_messages: [{ role: "user", content: "侧聊追问：请确认思考已被过滤" }],
+        persona: "plana",
+        model: ossModel.id,
+      }),
+    });
+    assert.equal(btwRes.status, 200);
+    const btwSse = await btwRes.text();
+    assert.doesNotMatch(btwSse, /开源模型隐藏思考过程/);
+    assert.match(btwSse, /开源模型已就绪/);
+    assert.match(btwSse, /`<think>正文<\/think>`/);
+    assert.match(btwSse, /"type":"done"/);
+
+    // Confirm parent session is untouched by BTW
+    const parentMsgsAfterBtw = ((await (await fetch(`${desktop.url}/api/sessions/sess-1/messages`, { headers: authHeaders })).json()) as any)
+      .messages;
+    assert.equal(parentMsgsAfterBtw.length, 4);
+
+    // 11. Promote BTW thread into a standalone persisted session via /api/sessions/import
+    const importRes = await fetch(`${desktop.url}/api/sessions/import`, {
+      method: "POST",
+      headers: authHeaders,
+      body: JSON.stringify({
+        title: "侧聊转正测试 (侧聊)",
+        parent_session_id: "sess-1",
+        forked_from_message_id: forkAnchorId,
+        messages: [
+          { role: "user", content: "侧聊独立问题" },
+          { role: "assistant", content: "侧聊独立回答", persona: "plana", model: "Qwen3 Local OSS" },
+        ],
+      }),
+    });
+    assert.equal(importRes.status, 200);
+    const importJson = (await importRes.json()) as any;
+    assert.equal(importJson.session.parent_session_id, "sess-1");
+    assert.equal(importJson.messages.length, 2);
+    assert.equal(importJson.messages[1].persona, "plana");
+
+    // 12. Edit first user message in the forked session & resend (truncates later reply, keeps attachments)
+    const editedUserId = forkJson.messages[0].id;
+    const editSub = (await (
+      await fetch(`${desktop.url}/api/chat/stream`, {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify({
+          session_id: forkJson.session.id,
+          message: "编辑后的用户提问",
+          attachments: forkJson.messages[0].attachments,
+          request_source: "edit_message",
+          edit_user_message_id: editedUserId,
+          persona: "arona",
+          model: modelJson.id,
+        }),
+      })
+    ).json()) as any;
+    await (
+      await fetch(
+        `${desktop.url}/api/chat/stream/events?session_id=${encodeURIComponent(forkJson.session.id)}&job_id=${encodeURIComponent(editSub.job_id)}&cursor=`,
+        { headers: { Authorization: `Bearer ${token}` } },
+      )
+    ).text();
+
+    const editedMsgs = ((await (await fetch(`${desktop.url}/api/sessions/${encodeURIComponent(forkJson.session.id)}/messages`, { headers: authHeaders })).json()) as any)
+      .messages;
+    assert.equal(editedMsgs.length, 2);
+    assert.equal(editedMsgs[0].id, editedUserId);
+    assert.equal(editedMsgs[0].content, "编辑后的用户提问");
+    assert.equal(editedMsgs[0].attachments.length, 1);
+
+    // 13. Restart again and verify fork lineage + imported session + profile setting survived disk persistence
+    await desktop.close();
+    desktop = await startLocalServer({ dataDir, frontendDir, authToken: token, version: "1.0.0" });
+    const meReload = (await (await fetch(`${desktop.url}/api/auth/me`, { headers: authHeaders })).json()) as any;
+    assert.equal(meReload.profile.persona_idle_actions_enabled, false);
+    const sessionsReload = (await (await fetch(`${desktop.url}/api/sessions`, { headers: authHeaders })).json()) as any;
+    const persistedFork = sessionsReload.sessions.find((s: any) => s.id === forkJson.session.id);
+    assert.ok(persistedFork);
+    assert.equal(persistedFork.parent_session_id, "sess-1");
+    assert.equal(persistedFork.forked_from_message_id, forkAnchorId);
+    const persistedImport = sessionsReload.sessions.find((s: any) => s.id === importJson.session.id);
+    assert.ok(persistedImport);
   } finally {
     await desktop.close();
     await upstream.close();

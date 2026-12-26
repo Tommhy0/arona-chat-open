@@ -82,6 +82,8 @@ export interface ChatSliceActions {
   sendMessage: (content: string, attachments?: MessageAttachment[]) => Promise<void>;
   stopStreaming: () => void;
   regenerateLastMessage: () => Promise<void>;
+  editUserMessageAndResend: (userMessageId: string, nextContent: string) => Promise<void>;
+  forkSessionFromMessage: (messageId: string) => Promise<Session | null>;
   reconnectStream: () => Promise<void>;
   waitForStreamCompletion: () => Promise<void>;
   renameSession: (sessionId: string, title: string) => Promise<void>;
@@ -765,7 +767,7 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
         const selectedModelId = get().selectedModel;
         const selectedModelLabel = get().models.find((m) => m.id === selectedModelId)?.name || selectedModelId;
         assistantMessage = {
-          id: crypto.randomUUID(),
+          id: streamResult.assistantMessageId || crypto.randomUUID(),
           session_id: sessionId,
           role: "assistant",
           content: stripThinkingContent(streamResult.content),
@@ -788,6 +790,15 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
         sendingMessage: false,
       }));
       finishRequestLifecycle(sessionId, persona, resolveCompletionLifecyclePhase(persona, assistantMessage.content));
+      if (!streamResult.warning && !streamResult.assistantMessageId && get().sessionId === sessionId) {
+        void fetchSessionMessages(token, sessionId)
+          .then((synced) => {
+            if (get().sessionId === sessionId && !get().sendingMessage && synced.length > 0) {
+              set({ messages: synced });
+            }
+          })
+          .catch(() => {});
+      }
 
       if (newSession) {
         await get().refreshSessions();
@@ -1033,7 +1044,7 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
       const selectedModelId = get().selectedModel;
       const selectedModelLabel = get().models.find((m) => m.id === selectedModelId)?.name || selectedModelId;
       const assistantMessage: Message = {
-        id: crypto.randomUUID(),
+        id: streamResult.assistantMessageId || crypto.randomUUID(),
         session_id: sessionId,
         role: "assistant",
         content: stripThinkingContent(streamResult.content),
@@ -1058,6 +1069,15 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
         };
       });
       finishRequestLifecycle(sessionId, persona, resolveCompletionLifecyclePhase(persona, assistantMessage.content));
+      if (!streamResult.assistantMessageId && get().sessionId === sessionId) {
+        void fetchSessionMessages(token, sessionId)
+          .then((synced) => {
+            if (get().sessionId === sessionId && !get().sendingMessage && synced.length > 0) {
+              set({ messages: synced });
+            }
+          })
+          .catch(() => {});
+      }
 
       await get().refreshUsage();
       await get().refreshSessionUsage(sessionId);
@@ -1073,6 +1093,258 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
       throw error;
     } finally {
       set({ sendingMessage: false });
+    }
+  },
+
+  editUserMessageAndResend: async (userMessageId, nextContent) => {
+    if (get().sendingMessage) return;
+    const trimmedContent = nextContent.trim();
+    const sessionId = get().sessionId;
+    if (!sessionId || !trimmedContent) return;
+
+    const currentMessages = get().messages;
+    const targetIdx = currentMessages.findIndex((m) => m.id === userMessageId && m.role === "user");
+    if (targetIdx < 0) return;
+
+    const targetMessage = currentMessages[targetIdx];
+    const attachments = targetMessage.attachments ?? [];
+    const updatedUserMessage: Message = { ...targetMessage, content: trimmedContent };
+    const truncatedMessages = [...currentMessages.slice(0, targetIdx), updatedUserMessage];
+    const persona = get().selectedPersona;
+
+    set({
+      sendingMessage: true,
+      streamingSessionId: sessionId,
+      streamingPersona: persona,
+      streamingMessage: "",
+      streamingReasoning: "",
+      streamingThinkingTopic: "",
+      streamFailure: null,
+      streamRecovery: null,
+      messages: truncatedMessages,
+    });
+
+    if (get().previewMode) {
+      beginRequestLifecycle(sessionId, persona, 160);
+      previewStreamCancelRequested = false;
+      try {
+        await new Promise<void>((resolve) => window.setTimeout(resolve, 220));
+        if (previewStreamCancelRequested) return;
+        const responseText = previewPersonaReply(
+          persona,
+          `已根据编辑后的内容「${trimmedContent.slice(0, 32)}」重新生成回复。`,
+        );
+        let streamed = "";
+        for (let i = 0; i < responseText.length; i += 4) {
+          if (previewStreamCancelRequested) return;
+          await new Promise<void>((resolve) => window.setTimeout(resolve, PREVIEW_STREAM_CHUNK_DELAY_MS));
+          if (previewStreamCancelRequested) return;
+          streamed += responseText.slice(i, i + 4);
+          markRespondingIfVisible(sessionId, persona, streamed);
+          set({ streamingMessage: streamed });
+        }
+        const assistantMessage: Message = {
+          id: crypto.randomUUID(),
+          session_id: sessionId,
+          role: "assistant",
+          content: streamed,
+          attachments: [],
+          created_at: Date.now(),
+          model: get().selectedModel,
+          persona,
+          reasoning_summary: null,
+        };
+        set((state) => ({
+          messages: [...state.messages, assistantMessage],
+          streamingMessage: "",
+          streamingReasoning: "",
+          streamingThinkingTopic: "",
+        }));
+        finishRequestLifecycle(sessionId, persona, resolveCompletionLifecyclePhase(persona, streamed));
+        previewSessionMessages.set(sessionId, get().messages.filter((m) => m.session_id === sessionId));
+      } finally {
+        set({ sendingMessage: false });
+      }
+      return;
+    }
+
+    beginRequestLifecycle(sessionId, persona);
+    try {
+      const token = ensureToken(get().token);
+      const budgetStatus = calcBudgetStatus(get().dailyUsage, get().chatSettings, get().models, get().selectedModel);
+      const submit = await requestJson<{ job_id: string; cursor?: string; user_message_id?: string }>("/api/chat/stream", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        token,
+        body: JSON.stringify({
+          session_id: sessionId,
+          message: trimmedContent,
+          attachments,
+          new_session: false,
+          request_source: "edit_message",
+          edit_user_message_id: userMessageId,
+          persona,
+          model: get().selectedModel,
+          max_output_tokens_override: resolveMaxOutputTokensOverride(get().chatSettings, budgetStatus),
+          client_request_id: userMessageId,
+        }),
+      });
+      const normalizedSubmitCursor = normalizeCursorSequence(submit.cursor ?? "");
+      const streamResult = await consumeChatStream(
+        get().token,
+        sessionId,
+        submit.job_id,
+        normalizedSubmitCursor.cursor,
+        get().logLevel,
+        (nextContentStream) => {
+          markRespondingIfVisible(sessionId, persona, nextContentStream);
+          if (get().sessionId === sessionId) set({ streamingMessage: nextContentStream });
+        },
+        (nextReasoning) => {
+          if (get().sessionId === sessionId) set({ streamingReasoning: nextReasoning, streamingThinkingTopic: extractLastThinkingTopic(nextReasoning) });
+        },
+        "",
+        "",
+      );
+      if (get().personaLifecycle?.phase === "cancelled" && !get().sendingMessage) {
+        return;
+      }
+      if (streamResult.failure) {
+        finishRequestLifecycle(sessionId, persona, "error", streamResult.failure);
+        set({
+          streamingMessage: streamResult.content,
+          streamingReasoning: streamResult.reasoning,
+          streamFailure: buildStreamFailureState(
+            sessionId,
+            submit.job_id,
+            userMessageId,
+            targetMessage.created_at,
+            streamResult.failure,
+            streamResult.content,
+            streamResult.reasoning,
+            persona,
+          ),
+        });
+        return;
+      }
+      const selectedModelId = get().selectedModel;
+      const selectedModelLabel = get().models.find((m) => m.id === selectedModelId)?.name || selectedModelId;
+      const assistantMessage: Message = {
+        id: streamResult.assistantMessageId || crypto.randomUUID(),
+        session_id: sessionId,
+        role: "assistant",
+        content: stripThinkingContent(streamResult.content),
+        attachments: [],
+        created_at: Date.now(),
+        model: selectedModelLabel,
+        persona,
+        reasoning_summary: null,
+      };
+      set((state) => ({
+        messages: [...state.messages, assistantMessage],
+        streamingMessage: "",
+        streamingReasoning: "",
+        streamingThinkingTopic: "",
+        streamFailure: null,
+      }));
+      finishRequestLifecycle(sessionId, persona, resolveCompletionLifecyclePhase(persona, assistantMessage.content));
+      if (!streamResult.assistantMessageId && get().sessionId === sessionId) {
+        void fetchSessionMessages(token, sessionId)
+          .then((synced) => {
+            if (get().sessionId === sessionId && !get().sendingMessage && synced.length > 0) {
+              set({ messages: synced });
+            }
+          })
+          .catch(() => {});
+      }
+      await get().refreshUsage();
+      await get().refreshSessionUsage(sessionId);
+    } catch (error) {
+      const errMessage = getErrorMessage(error);
+      finishRequestLifecycle(sessionId, persona, "error", errMessage);
+      get().pushToast(`编辑重发失败：${errMessage}`, "error");
+      set({ streamingMessage: "", streamingReasoning: "", streamingThinkingTopic: "", streamFailure: null });
+      throw error;
+    } finally {
+      set({ sendingMessage: false });
+    }
+  },
+
+  forkSessionFromMessage: async (messageId) => {
+    const state = get();
+    if (state.sendingMessage) {
+      state.pushToast("请等待当前回复完成后再创建分支。", "info");
+      return null;
+    }
+    const sourceSessionId = state.sessionId;
+    if (!sourceSessionId) return null;
+
+    if (state.previewMode) {
+      const sourceMessages = state.messages;
+      const idx = sourceMessages.findIndex((m) => m.id === messageId);
+      if (idx < 0) return null;
+      const sourceSession = state.sessions.find((s) => s.id === sourceSessionId);
+      const newSessionId = crypto.randomUUID();
+      const now = Date.now();
+      const nextSession: Session = {
+        id: newSessionId,
+        title: `${(sourceSession?.title || "新对话").replace(/\s*\(分支\)\s*$/, "")} (分支)`.slice(0, 60),
+        created_at: now,
+        archived_at: null,
+        pinned_at: null,
+        parent_session_id: sourceSessionId,
+        forked_from_message_id: messageId,
+        forked_at: now,
+      };
+      const copied = sourceMessages.slice(0, idx + 1).map((m) => ({
+        ...m,
+        id: crypto.randomUUID(),
+        session_id: newSessionId,
+        attachments: (m.attachments ?? []).map((att) => ({ ...att })),
+      }));
+      previewSessionMessages.set(newSessionId, copied);
+      set((curr) => ({
+        sessions: [nextSession, ...curr.sessions],
+        sessionId: newSessionId,
+        messages: copied,
+        streamingMessage: "",
+        streamingReasoning: "",
+        streamFailure: null,
+        streamRecovery: null,
+        personaLifecycle: isolateLifecycleOnSessionSwitch(curr.personaLifecycle, newSessionId),
+      }));
+      state.pushToast("已从选定消息创建独立分支对话。", "success");
+      return nextSession;
+    }
+
+    try {
+      const token = ensureToken(state.token);
+      const data = await requestJson<{ session: Session; messages: Message[] }>(
+        `/api/sessions/${encodeURIComponent(sourceSessionId)}/fork`,
+        {
+          method: "POST",
+          token,
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ message_id: messageId }),
+        },
+      );
+      set((curr) => ({
+        sessions: [data.session, ...curr.sessions.filter((s) => s.id !== data.session.id)],
+        sessionId: data.session.id,
+        messages: data.messages,
+        streamingMessage: "",
+        streamingReasoning: "",
+        streamingThinkingTopic: "",
+        streamFailure: null,
+        streamRecovery: null,
+        sessionUsage: ZERO_SESSION_USAGE,
+        personaLifecycle: isolateLifecycleOnSessionSwitch(curr.personaLifecycle, data.session.id),
+      }));
+      state.pushToast("已创建独立分支对话，原会话保持不变。", "success");
+      return data.session;
+    } catch (error) {
+      state.pushToast(getErrorMessage(error), "error");
+      return null;
     }
   },
 

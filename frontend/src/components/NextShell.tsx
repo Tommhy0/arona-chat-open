@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { Bot, Sparkles } from "lucide-react";
-import type { ChatPersona, ModelOption } from "@arona-chat/shared";
+import { Sparkles } from "lucide-react";
+import type { ChatPersona } from "@arona-chat/shared";
 import { PERSONA_CHOICES } from "../utils/persona";
 import { BaDialog } from "./BaDialog";
 
@@ -35,10 +35,6 @@ declare global {
 type HeaderProps = {
   title: string;
   workspace: string;
-  models: ModelOption[];
-  selectedModel: string;
-  modelBusy: boolean;
-  onSelectModel: (id: string) => Promise<void>;
   onSettings: () => void;
   onHelp: () => void;
   sending: boolean;
@@ -49,21 +45,16 @@ type HeaderProps = {
 export function BaHeader({
   title,
   workspace,
-  models,
-  selectedModel,
-  modelBusy,
-  onSelectModel,
   onSettings,
   onHelp,
   sending,
   persona,
   onPersonaChange,
 }: HeaderProps) {
-  const [updating, setUpdating] = useState(false);
   const [fullscreenSupported] = useState(() => typeof document !== "undefined" && Boolean(document.fullscreenEnabled));
   const [isFullscreen, setIsFullscreen] = useState(() => typeof document !== "undefined" && Boolean(document.fullscreenElement));
   const personaGroupName = useId();
-  const current = models.find((m) => m.id === selectedModel);
+  const activeTopPersona: "arona" | "plana" = persona === "plana" ? "plana" : "arona";
 
   useEffect(() => {
     const syncFs = () => setIsFullscreen(Boolean(document.fullscreenElement));
@@ -113,7 +104,7 @@ export function BaHeader({
             className="ba-radio-group--segment arona-persona-segment"
             role="radiogroup"
             aria-label="对话人设"
-            title="切换下一次回复的人设（不会修改服务器默认配置）"
+            title="切换阿罗娜或普拉娜（不会修改历史消息归属）"
           >
             {PERSONA_CHOICES.map((choice) => (
               <label key={choice.value} className="ba-radio ba-radio--segment" title={choice.title}>
@@ -121,7 +112,7 @@ export function BaHeader({
                   type="radio"
                   name={personaGroupName}
                   value={choice.value}
-                  checked={persona === choice.value}
+                  checked={activeTopPersona === choice.value}
                   disabled={sending}
                   onChange={() => onPersonaChange(choice.value)}
                 />
@@ -130,31 +121,6 @@ export function BaHeader({
             ))}
           </div>
         </fieldset>
-
-        <label className="arona-model-picker" title={current?.name || selectedModel}>
-          <Bot size={16} aria-hidden="true" className="arona-model-picker__icon" />
-          <select
-            aria-label="当前模型"
-            value={selectedModel}
-            disabled={modelBusy || updating || models.length === 0}
-            onChange={async (event) => {
-              const id = event.target.value;
-              setUpdating(true);
-              try {
-                await onSelectModel(id);
-              } finally {
-                setUpdating(false);
-              }
-            }}
-          >
-            {!current && <option value={selectedModel}>{selectedModel || "未配置模型"}</option>}
-            {models.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.name}
-              </option>
-            ))}
-          </select>
-        </label>
       </div>
 
       {/* Strict AA standalone quick-tools slanted plate (quick-tools.md) */}
@@ -330,16 +296,16 @@ export function BaHelpDialog({ open, onClose }: { open: boolean; onClose: () => 
       </div>
 
       <div className="ba-option-group">
-        <h3 className="ba-option-title">阿罗娜与普拉娜人设切换</h3>
+        <h3 className="ba-option-title">阿罗娜与普拉娜人设与常驻互动</h3>
         <p className="ba-help">
-          顶栏可随时切换「默认 / 阿罗娜 / 普拉娜」，切换仅作用于后续新回复与重新生成，不会改写历史回复的人设标签，也不会修改服务器默认配置。
+          顶栏可随时切换「阿罗娜 / 普拉娜」，切换仅作用于后续新回复与重新生成，历史旧消息保持原始人设标识。顶部常驻角色在空闲时会随机打盹、喝草莓牛奶、发呆或触发双人互动，点击打盹的阿罗娜可以把她惊醒。
         </p>
       </div>
 
       <div className="ba-option-group">
-        <h3 className="ba-option-title">接入自有大模型 API 密钥与用量查看</h3>
+        <h3 className="ba-option-title">模型设置、分支对话（Fork）与侧边聊（BTW）</h3>
         <p className="ba-help">
-          点击右上角「设置」按钮：在「API 与厂商」页签可一键套用主流厂商预设、测试连接并拉取模型；当前会话与累计 Token 用量统一收纳在「设置 → 用量统计」中。
+          当前对话模型切换与第三方 API 密钥配置统一收纳在右上角「设置 → 模型与生成 / API 与厂商」中；在任意消息下方可一键「分支 (Fork)」开启不改原记录的独立会话，或点「侧聊 (BTW)」在不污染主线的前提下展开临时讨论。
         </p>
       </div>
     </BaDialog>

@@ -2,24 +2,27 @@ import type { ChatPersona } from "@arona-chat/shared";
 
 const KEY = "arona-chat.persona.v1";
 
+/**
+ * Top-bar persona selector options (strictly Arona & Plana; "default" removed from top bar).
+ * Historical messages with persona === "default" | null still preserve neutral attribution.
+ */
 export const PERSONA_CHOICES = [
-  { value: "default", label: "默认", title: "遵循服务器默认设定（未自定义时为阿罗娜）" },
   { value: "arona", label: "阿罗娜", title: "阿罗娜 · 什亭之匣主系统（元气亲切）" },
   { value: "plana", label: "普拉娜", title: "普拉娜 · 什亭之匣同伴（沉稳精确）" },
 ] as const;
 
-export function readPersona(): ChatPersona {
+export function readPersona(): "arona" | "plana" {
   try {
     const value = localStorage.getItem(KEY);
-    return value === "arona" || value === "plana" ? value : "default";
+    return value === "plana" ? "plana" : "arona";
   } catch {
-    return "default";
+    return "arona";
   }
 }
 
 export function savePersona(value: ChatPersona) {
   try {
-    localStorage.setItem(KEY, value);
+    localStorage.setItem(KEY, value === "plana" ? "plana" : "arona");
   } catch {
     /* session-only fallback */
   }

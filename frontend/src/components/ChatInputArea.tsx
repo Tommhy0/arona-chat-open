@@ -250,12 +250,17 @@ export const ChatInputArea = () => {
     return () => window.removeEventListener("ba:insert-quote", handleInsertQuote as EventListener);
   }, []);
 
+  const handleInputChange = (nextVal: string) => {
+    setInput(nextVal);
+    if (nextVal.length > 0) {
+      window.dispatchEvent(new CustomEvent("ba:composer-activity"));
+    }
+  };
+
   const placeholder =
     selectedPersona === "plana"
       ? "向普拉娜发送消息…"
-      : selectedPersona === "arona"
-        ? "和阿罗娜说点什么…"
-        : "输入消息内容，支持粘贴或拖拽附件…";
+      : "和阿罗娜说点什么…";
 
   return (
     <div className="arona-composer-shell">
@@ -357,7 +362,7 @@ export const ChatInputArea = () => {
           aria-label="输入消息"
           rows={1}
           value={input}
-          onChange={(event) => setInput(event.target.value)}
+          onChange={(event) => handleInputChange(event.target.value)}
           onKeyDown={handleKeyDown}
           onPaste={handlePaste}
           disabled={sendingMessage}

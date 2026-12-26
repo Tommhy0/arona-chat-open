@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "character": "duo",
+  "state": "duo",
+  "sheet": "duo-interaction-strip.png",
+  "size": {
+    "width": 1920,
+    "height": 208
+  },
+  "cell": {
+    "width": 320,
+    "height": 208
+  },
+  "grid": {
+    "columns": 6,
+    "rows": 1
+  },
+  "loop": false,
+  "reducedMotionFrame": 4,
+  "totalDurationMs": 3020,
+  "sourceSha256": "d7e375b447c57e5168bd06ba3a28f1708a3e768096cc2c2d3716974db3e0aef7",
+  "frames": [
+    {
+      "rowIndex": 0,
+      "columnIndex": 0,
+      "durationMs": 460
+    },
+    {
+      "rowIndex": 0,
+      "columnIndex": 1,
+      "durationMs": 440
+    },
+    {
+      "rowIndex": 0,
+      "columnIndex": 2,
+      "durationMs": 520
+    },
+    {
+      "rowIndex": 0,
+      "columnIndex": 3,
+      "durationMs": 560
+    },
+    {
+      "rowIndex": 0,
+      "columnIndex": 4,
+      "durationMs": 560
+    },
+    {
+      "rowIndex": 0,
+      "columnIndex": 5,
+      "durationMs": 480
+    }
+  ],
+  "notes": "Arona sharing strawberry milk with Plana side by side (wide 320x208 cells, original fan art)"
+}

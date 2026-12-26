@@ -69,6 +69,7 @@ export interface PersonaSpritePlayerProps {
   size?: PersonaSpriteSize;
   /** Incrementing key to explicitly restart a one-shot clip when needed */
   playKey?: number;
+  paused?: boolean;
   onClipComplete?: () => void;
   className?: string;
   label?: string;
@@ -89,6 +90,7 @@ export function PersonaSpritePlayer({
   mode,
   size = "stage",
   playKey = 0,
+  paused = false,
   onClipComplete,
   className = "",
   label,
@@ -100,6 +102,14 @@ export function PersonaSpritePlayer({
   );
   const sheetUrl = playback?.sheetUrl ?? null;
   const reducedMotion = usePrefersReducedMotion();
+  const [pageHidden, setPageHidden] = useState(() => (typeof document !== "undefined" ? document.hidden : false));
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const syncVisibility = () => setPageHidden(document.hidden);
+    document.addEventListener("visibilitychange", syncVisibility);
+    return () => document.removeEventListener("visibilitychange", syncVisibility);
+  }, []);
 
   const [loadState, setLoadState] = useState<SpriteLoadState>(() => {
     if (!sheetUrl) return { status: "error", image: null };
@@ -144,6 +154,9 @@ export function PersonaSpritePlayer({
     }
 
     const { frames, loop, reducedMotionFrame, totalDurationMs } = playback;
+    if (paused || pageHidden) {
+      return;
+    }
     if (reducedMotion || frames.length <= 1 || frames.every((f) => f.durationMs <= 0)) {
       setCurrentFrame(reducedMotionFrame);
       if (!loop && totalDurationMs > 0 && onCompleteRef.current) {
@@ -196,7 +209,7 @@ export function PersonaSpritePlayer({
     return () => {
       window.cancelAnimationFrame(rafId);
     };
-  }, [playback, loadState.status, loadState.image, reducedMotion, playKey]);
+  }, [playback, loadState.status, loadState.image, reducedMotion, playKey, paused, pageHidden]);
 
   // Draw the exact source cell onto the canvas whenever frame or image changes
   useEffect(() => {
@@ -245,9 +258,12 @@ export function PersonaSpritePlayer({
     );
   }
 
+  const isWideCell = playback.cell.width > playback.cell.height;
+
   return (
     <span
-      className={`arona-sprite-shell is-${size} is-canvas is-phase-${mode} ${className}`.trim()}
+      className={`arona-sprite-shell is-${size} is-canvas is-phase-${mode}${isWideCell ? " is-wide" : ""} ${className}`.trim()}
+      style={{ aspectRatio: `${playback.cell.width} / ${playback.cell.height}` }}
       data-persona-sprite={persona}
       data-sprite-mode={reducedMotion ? "reduced-motion" : "animated"}
       data-sprite-phase={mode}

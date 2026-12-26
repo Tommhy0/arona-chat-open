@@ -140,6 +140,94 @@ export const ARONA_ANGRY_OVERLAY: SpriteOverlayClip = {
 };
 
 /**
+ * Independent 6-frame original fan-art idle strips (base atlases remain completely untouched).
+ */
+export const ARONA_NAP_OVERLAY: SpriteOverlayClip = {
+  sheetUrl: "/ba-next/personas/arona/arona-nap-strip.png",
+  cell: { width: 192, height: 208 },
+  grid: { columns: 6, rows: 1 },
+  frames: [
+    { rowIndex: 0, columnIndex: 0, durationMs: 460 },
+    { rowIndex: 0, columnIndex: 1, durationMs: 420 },
+    { rowIndex: 0, columnIndex: 2, durationMs: 460 },
+    { rowIndex: 0, columnIndex: 3, durationMs: 480 },
+    { rowIndex: 0, columnIndex: 4, durationMs: 420 },
+    { rowIndex: 0, columnIndex: 5, durationMs: 440 },
+  ],
+  loop: true,
+  reducedMotionFrame: 2,
+  sourceSha256: "18c9284be703ba1b8d6f4eccf94865d0f597ea907bb173e858192679da665ec1",
+};
+
+export const ARONA_STARTLED_OVERLAY: SpriteOverlayClip = {
+  sheetUrl: "/ba-next/personas/arona/arona-startled-strip.png",
+  cell: { width: 192, height: 208 },
+  grid: { columns: 6, rows: 1 },
+  frames: [
+    { rowIndex: 0, columnIndex: 0, durationMs: 180 },
+    { rowIndex: 0, columnIndex: 1, durationMs: 340 },
+    { rowIndex: 0, columnIndex: 2, durationMs: 380 },
+    { rowIndex: 0, columnIndex: 3, durationMs: 380 },
+    { rowIndex: 0, columnIndex: 4, durationMs: 420 },
+    { rowIndex: 0, columnIndex: 5, durationMs: 420 },
+  ],
+  loop: false,
+  reducedMotionFrame: 1,
+  sourceSha256: "d35236a7b928d09901c78d0427c8cdae299495c0a6a4fe430f9f8d87c8a795cb",
+};
+
+export const ARONA_MILK_OVERLAY: SpriteOverlayClip = {
+  sheetUrl: "/ba-next/personas/arona/arona-milk-strip.png",
+  cell: { width: 192, height: 208 },
+  grid: { columns: 6, rows: 1 },
+  frames: [
+    { rowIndex: 0, columnIndex: 0, durationMs: 340 },
+    { rowIndex: 0, columnIndex: 1, durationMs: 320 },
+    { rowIndex: 0, columnIndex: 2, durationMs: 420 },
+    { rowIndex: 0, columnIndex: 3, durationMs: 520 },
+    { rowIndex: 0, columnIndex: 4, durationMs: 440 },
+    { rowIndex: 0, columnIndex: 5, durationMs: 380 },
+  ],
+  loop: true,
+  reducedMotionFrame: 3,
+  sourceSha256: "8b917f0b02ed82594ee3bd01d3758ed1baee69f389feadb9a259f2f56cc135d7",
+};
+
+export const PLANA_SIT_OVERLAY: SpriteOverlayClip = {
+  sheetUrl: "/ba-next/personas/plana/plana-sit-strip.png",
+  cell: { width: 192, height: 208 },
+  grid: { columns: 6, rows: 1 },
+  frames: [
+    { rowIndex: 0, columnIndex: 0, durationMs: 560 },
+    { rowIndex: 0, columnIndex: 1, durationMs: 480 },
+    { rowIndex: 0, columnIndex: 2, durationMs: 440 },
+    { rowIndex: 0, columnIndex: 3, durationMs: 540 },
+    { rowIndex: 0, columnIndex: 4, durationMs: 460 },
+    { rowIndex: 0, columnIndex: 5, durationMs: 520 },
+  ],
+  loop: true,
+  reducedMotionFrame: 1,
+  sourceSha256: "5f19e064f699bd2d9096325c7dc0ad7c4c0efe8b2fd08c6bf777a45a8a24fb4b",
+};
+
+export const DUO_INTERACTION_OVERLAY: SpriteOverlayClip = {
+  sheetUrl: "/ba-next/personas/duo/duo-interaction-strip.png",
+  cell: { width: 320, height: 208 },
+  grid: { columns: 6, rows: 1 },
+  frames: [
+    { rowIndex: 0, columnIndex: 0, durationMs: 460 },
+    { rowIndex: 0, columnIndex: 1, durationMs: 440 },
+    { rowIndex: 0, columnIndex: 2, durationMs: 520 },
+    { rowIndex: 0, columnIndex: 3, durationMs: 560 },
+    { rowIndex: 0, columnIndex: 4, durationMs: 560 },
+    { rowIndex: 0, columnIndex: 5, durationMs: 480 },
+  ],
+  loop: false,
+  reducedMotionFrame: 4,
+  sourceSha256: "d7e375b447c57e5168bd06ba3a28f1708a3e768096cc2c2d3716974db3e0aef7",
+};
+
+/**
  * Independent Plana original fan-art atlas manifest (1536x2288, 8x11, 192x208 per cell).
  * Exact per-frame rowIndex/columnIndex/durationMs matching /ba-next/personas/plana/plana-manifest.json.
  * Rows 9-10 are intentionally blank and NEVER sampled (maxSampledRow = 8).
@@ -244,6 +332,10 @@ export const PERSONA_VISUAL_ASSETS: Record<ExplicitPersona, PersonaVisualAsset> 
     manifest: ARONA_SPRITE_MANIFEST,
     extraClips: {
       angry: ARONA_ANGRY_OVERLAY,
+      nap: ARONA_NAP_OVERLAY,
+      startled: ARONA_STARTLED_OVERLAY,
+      milk: ARONA_MILK_OVERLAY,
+      duo: DUO_INTERACTION_OVERLAY,
     },
   },
   plana: {
@@ -252,6 +344,10 @@ export const PERSONA_VISUAL_ASSETS: Record<ExplicitPersona, PersonaVisualAsset> 
     portraitSha256: "72c2c0279d2278b8d284841ba3295c78064d994b4c815ed0d3f1b918e0f4d101",
     spriteSheetUrl: "/ba-next/personas/plana/plana-atlas.png",
     manifest: PLANA_SPRITE_MANIFEST,
+    extraClips: {
+      sit: PLANA_SIT_OVERLAY,
+      duo: DUO_INTERACTION_OVERLAY,
+    },
   },
 };
 
@@ -264,7 +360,17 @@ export function getPersonaVisualAsset(persona?: ChatPersona | null): PersonaVisu
   return PERSONA_VISUAL_ASSETS[persona];
 }
 
-export type PersonaVisualMode = PersonaLifecyclePhase | "greeting";
+export type PersonaVisualMode =
+  | PersonaLifecyclePhase
+  | "greeting"
+  | "happy"
+  | "nap"
+  | "startled"
+  | "milk"
+  | "sit"
+  | "duo"
+  | "strollRight"
+  | "strollLeft";
 
 export interface ResolvedSpritePlayback {
   clipName: string;
@@ -281,6 +387,14 @@ export interface ResolvedSpritePlayback {
 const FALLBACK_CLIP_ORDER: Record<PersonaVisualMode, string[]> = {
   idle: ["idle"],
   greeting: ["greeting", "wave", "idle"],
+  happy: ["happy", "success", "greeting", "idle"],
+  nap: ["nap", "idle"],
+  startled: ["startled", "greeting", "idle"],
+  milk: ["milk", "happy", "idle"],
+  sit: ["sit", "idle"],
+  duo: ["duo", "greeting", "idle"],
+  strollRight: ["runningRight", "working", "idle"],
+  strollLeft: ["runningLeft", "working", "idle"],
   submitting: ["waiting", "thinking", "idle"],
   thinking: ["thinking", "waiting", "idle"],
   responding: ["responding", "working", "idle"],

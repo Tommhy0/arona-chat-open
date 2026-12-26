@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, lazy, Suspense } from "react";
 import { useShallow } from "zustand/react/shallow";
 import type { FormEvent, UIEvent } from "react";
-import { MoreHorizontal, Pin, Search, X } from "lucide-react";
+import { GitBranch, MoreHorizontal, Pin, Search, X } from "lucide-react";
 import { useAuth } from "@clerk/clerk-react";
 import type { ChatPersona } from "@arona-chat/shared";
 import { BootLoader } from "./components/BootLoader";
@@ -14,6 +14,7 @@ import { useStore } from "./store/useStore";
 import { isPreviewAvailable, IS_CLERK_AVAILABLE, PREVIEW_PASSWORD } from "./config";
 
 const BottomDock = lazy(() => import("./components/BottomDock").then((m) => ({ default: m.BottomDock })));
+const BtwDrawer = lazy(() => import("./components/BtwDrawer").then((m) => ({ default: m.BtwDrawer })));
 const ChatInputArea = lazy(() => import("./components/ChatInputArea").then((m) => ({ default: m.ChatInputArea })));
 const ChatSession = lazy(() => import("./components/ChatSession").then((m) => ({ default: m.ChatSession })));
 const AttachmentLibraryPanel = lazy(() =>
@@ -110,6 +111,9 @@ function App() {
     selectedModel,
     selectedPersona,
     setSelectedPersona,
+    btwOpen,
+    btwMessages,
+    toggleBtw,
     titleModel,
     chatSettings,
     logLevel,
@@ -215,6 +219,9 @@ function App() {
       selectedModel: state.selectedModel,
       selectedPersona: state.selectedPersona,
       setSelectedPersona: state.setSelectedPersona,
+      btwOpen: state.btwOpen,
+      btwMessages: state.btwMessages,
+      toggleBtw: state.toggleBtw,
       titleModel: state.titleModel,
       chatSettings: state.chatSettings,
       logLevel: state.logLevel,
@@ -698,6 +705,15 @@ function App() {
       ) : null}
 
       <div className="arona-workspace-frame">
+        {/* Narrow-viewport sidebar backdrop (same stacking context as floating sidebar, strictly behind it) */}
+        <button
+          type="button"
+          className={`arona-sidebar-mask${sidebarOpen ? " is-visible" : ""}`}
+          aria-label="关闭侧栏遮罩"
+          tabIndex={sidebarOpen ? 0 : -1}
+          onClick={() => setSidebarOpen(false)}
+        />
+
         <aside
           ref={(node) => {
             if (node) node.inert = !sidebarOpen;
@@ -761,7 +777,12 @@ function App() {
                             }
                           }}
                         >
-                          <span>{session.title || "未命名对话"}</span>
+                          <span className="arona-session-item__title">
+                            {session.parent_session_id ? (
+                              <GitBranch size={12} className="arona-session-fork-icon" aria-label="分支会话" />
+                            ) : null}
+                            <span>{session.title || "未命名对话"}</span>
+                          </span>
                           {session.pinned_at ? <Pin size={12} className="arona-session-pin" aria-hidden="true" /> : null}
                         </button>
                         <button
@@ -884,19 +905,8 @@ function App() {
           <BaHeader
             title={activeSessionTitle}
             workspace={activeWorkspaceName}
-            models={models}
-            selectedModel={selectedModel}
             persona={selectedPersona}
             onPersonaChange={handlePersonaChange}
-            modelBusy={sendingMessage}
-            onSelectModel={async (nextModel) => {
-              try {
-                await setSelectedModel(nextModel);
-                pushToast("已切换对话模型。", "success");
-              } catch (error) {
-                pushToast(error instanceof Error ? error.message : "切换模型失败。", "error");
-              }
-            }}
             onSettings={() => {
               setSettingsOpen(true);
               setAttachmentLibraryOpen(false);
@@ -907,30 +917,30 @@ function App() {
           />
 
           <Suspense fallback={<div className="arona-chat-loading"><span className="ba-spinner" /></div>}>
-            <section aria-label="对话工作区" className="arona-chat-shell">
-              <ChatSession />
-              <ChatInputArea />
-            </section>
-
-            <BottomDock
-              sidebarOpen={sidebarOpen}
-              onToggleSidebar={() => setSidebarOpen((current) => !current)}
-              onNewSession={triggerNewSession}
-              onOpenLibrary={openLibraryModal}
-              onOpenAttachments={openAttachmentsModal}
-            />
+            <div className={`arona-main-body${btwOpen ? " is-btw-open" : ""}`}>
+              <section aria-label="对话工作区" className="arona-chat-shell">
+                <ChatSession />
+                <ChatInputArea />
+              </section>
+              <BtwDrawer />
+            </div>
           </Suspense>
         </main>
       </div>
 
-      {/* Narrow-viewport sidebar backdrop */}
-      <button
-        type="button"
-        className={`arona-sidebar-mask${sidebarOpen ? " is-visible" : ""}`}
-        aria-label="关闭侧栏遮罩"
-        tabIndex={sidebarOpen ? 0 : -1}
-        onClick={() => setSidebarOpen(false)}
-      />
+      {/* Full-width bottom action dock flush with window bottom/left/right edges, independent of floating sidebar */}
+      <Suspense fallback={null}>
+        <BottomDock
+          sidebarOpen={sidebarOpen}
+          btwOpen={btwOpen}
+          btwBadgeCount={btwMessages.length}
+          onToggleSidebar={() => setSidebarOpen((current) => !current)}
+          onNewSession={triggerNewSession}
+          onOpenLibrary={openLibraryModal}
+          onOpenAttachments={openAttachmentsModal}
+          onToggleBtw={toggleBtw}
+        />
+      </Suspense>
 
       <BaHelpDialog open={helpOpen} onClose={() => setHelpOpen(false)} />
 
@@ -972,6 +982,14 @@ function App() {
                 await uploadAvatar(file);
               } catch (error) {
                 pushToast(error instanceof Error ? error.message : "上传头像失败。", "error");
+              }
+            }}
+            onSelectModel={async (nextModel) => {
+              try {
+                await setSelectedModel(nextModel);
+                pushToast("已切换当前对话模型。", "success");
+              } catch (error) {
+                pushToast(error instanceof Error ? error.message : "切换模型失败。", "error");
               }
             }}
             onSetTitleModel={async (nextModel) => {

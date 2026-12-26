@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "character": "arona",
+  "state": "startled",
+  "sheet": "arona-startled-strip.png",
+  "size": {
+    "width": 1152,
+    "height": 208
+  },
+  "cell": {
+    "width": 192,
+    "height": 208
+  },
+  "grid": {
+    "columns": 6,
+    "rows": 1
+  },
+  "loop": false,
+  "reducedMotionFrame": 1,
+  "totalDurationMs": 2120,
+  "sourceSha256": "d35236a7b928d09901c78d0427c8cdae299495c0a6a4fe430f9f8d87c8a795cb",
+  "frames": [
+    {
+      "rowIndex": 0,
+      "columnIndex": 0,
+      "durationMs": 180
+    },
+    {
+      "rowIndex": 0,
+      "columnIndex": 1,
+      "durationMs": 340
+    },
+    {
+      "rowIndex": 0,
+      "columnIndex": 2,
+      "durationMs": 380
+    },
+    {
+      "rowIndex": 0,
+      "columnIndex": 3,
+      "durationMs": 380
+    },
+    {
+      "rowIndex": 0,
+      "columnIndex": 4,
+      "durationMs": 420
+    },
+    {
+      "rowIndex": 0,
+      "columnIndex": 5,
+      "durationMs": 420
+    }
+  ],
+  "notes": "Arona startled awake from napping with golden shock halo returning to sky-blue (one-shot)"
+}

@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "character": "arona",
+  "state": "milk",
+  "sheet": "arona-milk-strip.png",
+  "size": {
+    "width": 1152,
+    "height": 208
+  },
+  "cell": {
+    "width": 192,
+    "height": 208
+  },
+  "grid": {
+    "columns": 6,
+    "rows": 1
+  },
+  "loop": true,
+  "reducedMotionFrame": 3,
+  "totalDurationMs": 2420,
+  "sourceSha256": "8b917f0b02ed82594ee3bd01d3758ed1baee69f389feadb9a259f2f56cc135d7",
+  "frames": [
+    {
+      "rowIndex": 0,
+      "columnIndex": 0,
+      "durationMs": 340
+    },
+    {
+      "rowIndex": 0,
+      "columnIndex": 1,
+      "durationMs": 320
+    },
+    {
+      "rowIndex": 0,
+      "columnIndex": 2,
+      "durationMs": 420
+    },
+    {
+      "rowIndex": 0,
+      "columnIndex": 3,
+      "durationMs": 520
+    },
+    {
+      "rowIndex": 0,
+      "columnIndex": 4,
+      "durationMs": 440
+    },
+    {
+      "rowIndex": 0,
+      "columnIndex": 5,
+      "durationMs": 380
+    }
+  ],
+  "notes": "Arona happily drinking strawberry milk with glowing heart-halo bliss"
+}

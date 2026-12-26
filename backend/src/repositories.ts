@@ -8,6 +8,9 @@ export interface Session {
   user_id: string;
   archived_at?: number | null;
   pinned_at?: number | null;
+  parent_session_id?: string | null;
+  forked_from_message_id?: string | null;
+  forked_at?: number | null;
 }
 
 export interface Message {
@@ -105,15 +108,33 @@ export class SessionRepository {
 
   async findSessionById(id: string, workspaceId: string): Promise<Session | null> {
     return this.db
-      .prepare("SELECT id, title, created_at, workspace_id, user_id, archived_at, pinned_at FROM sessions WHERE id = ? AND workspace_id = ? LIMIT 1")
+      .prepare("SELECT id, title, created_at, workspace_id, user_id, archived_at, pinned_at, parent_session_id, forked_from_message_id, forked_at FROM sessions WHERE id = ? AND workspace_id = ? LIMIT 1")
       .bind(id, workspaceId)
       .first<Session>();
   }
 
-  async createSession(id: string, title: string, createdAt: number, workspaceId: string, userId: string): Promise<D1Result<unknown>> {
+  async createSession(
+    id: string,
+    title: string,
+    createdAt: number,
+    workspaceId: string,
+    userId: string,
+    lineage?: { parentSessionId?: string | null; forkedFromMessageId?: string | null; forkedAt?: number | null },
+  ): Promise<D1Result<unknown>> {
     return this.db
-      .prepare("INSERT OR IGNORE INTO sessions (id, title, created_at, workspace_id, user_id) VALUES (?, ?, ?, ?, ?)")
-      .bind(id, title, createdAt, workspaceId, userId)
+      .prepare(
+        "INSERT OR IGNORE INTO sessions (id, title, created_at, workspace_id, user_id, parent_session_id, forked_from_message_id, forked_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+      )
+      .bind(
+        id,
+        title,
+        createdAt,
+        workspaceId,
+        userId,
+        lineage?.parentSessionId ?? null,
+        lineage?.forkedFromMessageId ?? null,
+        lineage?.forkedAt ?? null,
+      )
       .run();
   }
 
@@ -226,10 +247,34 @@ export class MessageRepository {
       .first<Message>();
   }
 
-  async createMessage(id: string, sessionId: string, role: string, content: string, model: string | null, createdAt: number): Promise<void> {
+  async createMessage(
+    id: string,
+    sessionId: string,
+    role: string,
+    content: string,
+    model: string | null,
+    createdAt: number,
+    persona: string | null = null,
+  ): Promise<void> {
     await this.db
-      .prepare("INSERT INTO messages (id, session_id, role, content, model, created_at) VALUES (?, ?, ?, ?, ?, ?)")
-      .bind(id, sessionId, role, content, model, createdAt)
+      .prepare("INSERT INTO messages (id, session_id, role, content, model, persona, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+      .bind(id, sessionId, role, content, model, persona, createdAt)
+      .run();
+  }
+
+  async updateMessageContent(id: string, sessionId: string, content: string): Promise<void> {
+    await this.db
+      .prepare("UPDATE messages SET content = ? WHERE id = ? AND session_id = ?")
+      .bind(content, id, sessionId)
+      .run();
+  }
+
+  async deleteMessagesByIds(sessionId: string, ids: string[]): Promise<void> {
+    if (ids.length === 0) return;
+    const placeholders = ids.map(() => "?").join(", ");
+    await this.db
+      .prepare(`DELETE FROM messages WHERE session_id = ? AND id IN (${placeholders})`)
+      .bind(sessionId, ...ids)
       .run();
   }
 }

@@ -4,6 +4,24 @@ export interface Session {
   created_at: number;
   archived_at: number | null;
   pinned_at: number | null;
+  parent_session_id?: string | null;
+  forked_from_message_id?: string | null;
+  forked_at?: number | null;
+}
+
+export interface BtwContextMessage {
+  role: "user" | "assistant";
+  content: string;
+}
+
+export interface BtwMessage {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  created_at: number;
+  persona?: ChatPersona | null;
+  model?: string | null;
+  error?: string | null;
 }
 
 export interface Workspace {
@@ -70,6 +88,7 @@ export interface UserProfile {
   ethereal_streaming_style?: "typewriter" | "buffered";
   send_shortcut: "ctrl_enter" | "enter";
   conversation_library_enabled: boolean;
+  persona_idle_actions_enabled?: boolean;
   updated_at: number;
   total_requests?: number;
   total_prompt_tokens?: number;

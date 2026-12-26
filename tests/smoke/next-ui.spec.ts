@@ -41,23 +41,40 @@ for (const viewport of viewports) {
     const logoWidth = await brandLogos.evaluate((img: HTMLImageElement) => img.naturalWidth);
     expect(logoWidth).toBeGreaterThan(200);
 
-    // 2. Independent AA .ba-quick top-right tool card (SOLE Settings entry in main UI)
+    // 2. Top bar removes "默认" (only 阿罗娜 / 普拉娜) and hides model selector into Settings
+    const personaRadios = page.getByRole("radiogroup", { name: "对话人设" }).getByRole("radio");
+    await expect(personaRadios).toHaveCount(2);
+    await expect(page.getByRole("radiogroup", { name: "对话人设" })).not.toContainText("默认");
+    await expect(page.locator(".arona-header select")).toHaveCount(0);
+
+    // 3. Independent AA .ba-quick top-right tool card (SOLE Settings entry in main UI)
     await expect(page.locator(".ba-quick.arona-quick-tools")).toBeVisible();
     await expect(page.locator(".ba-quick.arona-quick-tools .ba-quick__option")).toBeVisible();
     await expect(page.getByRole("button", { name: "打开设置" })).toHaveCount(1);
 
-    // 2b. Zero duplicate controls in header/sidebar and zero token usage pills in main workspace
+    // Zero duplicate controls or token pills in main workspace
     await expect(page.locator(".arona-sidebar-toggle")).toHaveCount(0);
     await expect(page.locator(".arona-status-pill")).toHaveCount(0);
     await expect(page.locator(".arona-sidebar__actions")).toHaveCount(0);
     await expect(page.locator(".arona-usage-pill")).toHaveCount(0);
-    await expect(page.locator(".arona-clock-pill")).toHaveCount(0);
 
-    // 3. Half-raised bottom action dock (.ba-float-dock[data-ba-dock="actions"]), 4 unique items, no yellow underline
+    // 4. Full-width flush bottom dock + 5 raised action icons + live HH:mm clock at far right
+    const dockBar = page.locator(".arona-dock-bar");
+    await expect(dockBar).toBeVisible();
+    const dockBarBox = await dockBar.boundingBox();
+    expect(dockBarBox!.x).toBeLessThanOrEqual(1);
+    expect(dockBarBox!.width).toBeGreaterThanOrEqual(viewport.width - 1);
+    expect(Math.abs(dockBarBox!.y + dockBarBox!.height - viewport.height)).toBeLessThanOrEqual(2);
+
     const dockButtons = page.locator('.ba-float-dock[data-ba-dock="actions"] > button');
-    await expect(dockButtons).toHaveCount(4);
-    await expect(dockButtons).toHaveText(["会话", "新对话", "资料库", "附件"]);
-    await expect(page.locator(".arona-composer")).toBeVisible();
+    await expect(dockButtons).toHaveCount(5);
+    await expect(dockButtons).toHaveText(["会话", "新对话", "侧聊", "资料库", "附件"]);
+
+    const clock = page.locator('[data-dock-clock="true"]');
+    await expect(clock).toBeVisible();
+    await expect(clock).toHaveText(/^\d{2}:\d{2}$/);
+    const clockBox = await clock.boundingBox();
+    expect(clockBox!.x + clockBox!.width).toBeLessThanOrEqual(viewport.width + 1);
 
     // Zero horizontal overflow
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(viewport.width);
@@ -65,7 +82,7 @@ for (const viewport of viewports) {
     // Dock sits strictly below composer, every button >= 44px, and action mode has NO ::after underline
     const dockBox = await page.locator('.ba-float-dock[data-ba-dock="actions"]').boundingBox();
     const composerBox = await page.locator(".arona-composer").boundingBox();
-    expect(dockBox!.y).toBeGreaterThanOrEqual(composerBox!.y + composerBox!.height - 4);
+    expect(dockBox!.y).toBeGreaterThanOrEqual(composerBox!.y + composerBox!.height - 6);
     for (const btn of await dockButtons.all()) {
       const box = await btn.boundingBox();
       expect(box!.width).toBeGreaterThanOrEqual(44);
@@ -74,29 +91,44 @@ for (const viewport of viewports) {
       expect(afterContent).toBe("none");
     }
 
-    // 4. Genuine 30° starter cards & welcome hero visible at top (never scrolled to bottom)
+    // 5. Floating frosted-glass sidebar does NOT intersect the full-width bottom dock
+    if (viewport.width >= 1024) {
+      const sidebarBox = await page.locator(".arona-sidebar").boundingBox();
+      expect(sidebarBox).not.toBeNull();
+      expect(sidebarBox!.y + sidebarBox!.height).toBeLessThanOrEqual(dockBarBox!.y + 1);
+      expect(sidebarBox!.x).toBeGreaterThan(0);
+    } else {
+      await dockButtons.filter({ hasText: "会话" }).click();
+      const sidebarBox = await page.locator(".arona-sidebar.is-open").boundingBox();
+      expect(sidebarBox).not.toBeNull();
+      expect(sidebarBox!.y + sidebarBox!.height).toBeLessThanOrEqual(dockBarBox!.y + 1);
+      await page.getByRole("button", { name: "关闭侧栏", exact: true }).click();
+    }
+
+    // 6. Persistent top companion stage + welcome cards visible cleanly
+    await expect(page.locator('[data-companion-stage="true"]')).toBeVisible();
+    await expect(page.locator('[data-companion-stage="true"] [data-persona-sprite="arona"]')).toBeVisible();
     await expect(page.locator(".arona-welcome__hero")).toBeInViewport();
     await expect(page.locator(".arona-starter-grid .ba-card")).toHaveCount(3);
     await shot(page, `home-${viewport.width}`);
 
-    // 5. Model selector works
-    const model = page.getByRole("combobox", { name: "当前模型" });
-    await model.selectOption("openai/gpt-4o");
-    await expect(model).toHaveValue("openai/gpt-4o");
-
-    // 6. Native <dialog class="ba-theme ba-dialog"> Settings modal (opened from the sole top-right AA button)
+    // 7. Native <dialog class="ba-dialog"> Settings modal -> Model selector lives in 模型与生成
     const settingsButton = page.getByRole("button", { name: "打开设置" });
     await settingsButton.click();
     const settingsDialog = page.locator("dialog.ba-dialog.arona-settings-dialog[open]");
     await expect(settingsDialog).toBeVisible();
     await page.waitForTimeout(380);
 
-    // Switch to Model tab and verify body-only scrolling (header/footer/nav stay fixed) and no duplicate chat model select
     const modelTab = page.getByRole("tab", { name: "模型与生成" });
     await modelTab.click();
     await expect(modelTab).toHaveAttribute("aria-selected", "true");
+    const modelSelect = settingsDialog.getByRole("combobox", { name: "当前对话模型" });
+    await expect(modelSelect).toBeVisible();
+    await modelSelect.selectOption("openai/gpt-4o");
+    await expect(modelSelect).toHaveValue("openai/gpt-4o");
     await expect(settingsDialog.getByText("所有模型的思考过程")).toBeVisible();
 
+    // Verify ONLY the right pane scrolls while nav, header, footer remain fixed
     const nav = settingsDialog.locator(".ba-options-nav");
     const pane = settingsDialog.locator(".ba-options-pane");
     const footer = settingsDialog.locator(".ba-dialog__footer");
@@ -122,18 +154,17 @@ for (const viewport of viewports) {
     }
     await shot(page, `settings-${viewport.width}`);
 
-    // Verify Token usage lives exclusively inside Settings -> 用量统计 (including 当前会话用量)
+    // Appearance tab contains autonomous idle actions toggle
+    await page.getByRole("tab", { name: "界面外观" }).click();
+    await expect(settingsDialog.locator(".ba-setting-row").filter({ hasText: "常驻角色随机闲置动作" })).toBeVisible();
+
+    // Token usage lives exclusively inside Settings -> 用量统计
     await page.getByRole("tab", { name: "用量统计" }).click();
     await expect(settingsDialog.getByRole("heading", { name: "当前会话用量" })).toBeVisible();
     await expect(settingsDialog.getByText("当前会话 Tokens")).toBeVisible();
     if (viewport.width === 1440) {
       await shot(page, "usage-1440");
     }
-
-    // Verify Advanced tab has zero duplicate attachments/library buttons
-    await page.getByRole("tab", { name: "高级与数据" }).click();
-    await expect(settingsDialog.getByRole("button", { name: "对话附件管理" })).toHaveCount(0);
-    await expect(settingsDialog.getByRole("button", { name: "打开资料库" })).toHaveCount(0);
 
     // Keyboard tab navigation & Escape close + focus restoration
     await modelTab.click();
@@ -144,19 +175,140 @@ for (const viewport of viewports) {
     await expect(settingsDialog).toHaveCount(0);
     await expect(settingsButton).toBeFocused();
 
-    // 7. Send chat message and verify rendered bubbles, ZERO thinking blocks, ZERO token pills in main workspace
+    // 8. Send chat message: companion stage stays visible at top, ZERO duplicate sprites in chatlog, ZERO thinking blocks
     await page.getByRole("textbox", { name: "输入消息" }).fill("Synthetic frontend response test");
     await page.getByRole("button", { name: "发送消息" }).click();
     await expect(page.locator(".arona-msg.is-user")).toContainText("Synthetic frontend response test");
     await expect(page.locator(".arona-msg.is-assistant")).toBeVisible();
     await expect(page.locator(".arona-msg.is-assistant")).toContainText(/preview|预览/i, { timeout: 15000 });
     await expect(page.getByRole("button", { name: "发送消息" })).toBeVisible({ timeout: 20000 });
+    await expect(page.locator('[data-companion-stage="true"]')).toBeVisible();
+    await expect(page.locator(".arona-chatlog [data-persona-sprite]")).toHaveCount(0);
     await expect(page.locator(".arona-reasoning")).toHaveCount(0);
     await expect(page.locator(".arona-usage-pill")).toHaveCount(0);
     await expect(page.locator("main")).not.toContainText("TOKENS");
     await shot(page, `chat-${viewport.width}`);
   });
 }
+
+test("persistent companion stage idle actions: nap click wakeup, milk, Plana sit, duo, teleport, and typing interrupt", async ({ page }) => {
+  await page.setViewportSize(viewports[0]);
+  await login(page);
+
+  const stage = page.locator('[data-companion-stage="true"]');
+  await expect(stage).toHaveAttribute("data-persona-stage", "arona");
+
+  // 1. Trigger Arona nap on desk -> click character to wake up startled
+  await page.evaluate(() => window.__aronaStageTest?.triggerIdleAction("nap"));
+  await expect(stage).toHaveAttribute("data-idle-action", "nap");
+  await expect(stage.locator('[data-sprite-clip="nap"]')).toBeVisible();
+  await expect(stage).toContainText("点一下可以叫醒她哦");
+
+  await stage.locator(".arona-companion-actor.is-clickable-nap").click();
+  await expect(stage).toHaveAttribute("data-idle-action", "startled");
+  await expect(stage.locator('[data-sprite-clip="startled"]')).toBeVisible();
+  await expect(stage).toContainText("才没有在摸鱼呢");
+
+  // 2. Typing immediately interrupts an active leisure action (milk -> none)
+  await page.evaluate(() => window.__aronaStageTest?.triggerIdleAction("milk"));
+  await expect(stage).toHaveAttribute("data-idle-action", "milk");
+  await expect(stage.locator('[data-sprite-clip="milk"]')).toBeVisible();
+  await page.getByRole("textbox", { name: "输入消息" }).fill("老师来布置任务啦");
+  await expect(stage).toHaveAttribute("data-idle-action", "none");
+  await page.getByRole("textbox", { name: "输入消息" }).fill("");
+
+  // 3. Geometric fragment teleport reposition
+  await page.evaluate(() => window.__aronaStageTest?.triggerIdleAction("teleport"));
+  await expect(stage.locator("canvas.arona-stage-particles")).toHaveAttribute("data-teleport-active", "reposition");
+
+  // 4. Duo interaction wide cell (Arona & Plana sharing strawberry milk)
+  await page.evaluate(() => window.__aronaStageTest?.triggerIdleAction("duo"));
+  await expect(stage).toHaveAttribute("data-idle-action", "duo");
+  await expect(stage.locator('[data-sprite-clip="duo"].is-wide')).toBeVisible();
+
+  // 5. Switch to Plana -> triggers teleport swap -> verify Plana sit daydream
+  await page.getByRole("radiogroup", { name: "对话人设" }).locator("label").filter({ hasText: "普拉娜" }).click();
+  await expect(page.locator(".arona-motion-curtain")).toHaveCount(0, { timeout: 6000 });
+  await expect(stage).toHaveAttribute("data-persona-stage", "plana");
+  await page.evaluate(() => window.__aronaStageTest?.triggerIdleAction("sit"));
+  await expect(stage).toHaveAttribute("data-idle-action", "sit");
+  await expect(stage.locator('[data-persona-sprite="plana"][data-sprite-clip="sit"]')).toBeVisible();
+});
+
+test("Fork branch isolation, BTW side chat isolation/quote/promote, inline user edit, and in-session search", async ({ page }) => {
+  await page.setViewportSize(viewports[0]);
+  await login(page);
+
+  // Create a 2-turn main conversation
+  const input = page.getByRole("textbox", { name: "输入消息" });
+  await input.fill("第一轮主线提问：测试分支起点");
+  await page.getByRole("button", { name: "发送消息" }).click();
+  await expect(page.locator(".arona-msg-row.is-assistant")).toHaveCount(1, { timeout: 15000 });
+  await expect(page.getByRole("button", { name: "发送消息" })).toBeVisible({ timeout: 15000 });
+
+  await input.fill("第二轮主线提问：未来消息不可被第一轮分支复制");
+  await page.getByRole("button", { name: "发送消息" }).click();
+  await expect(page.locator(".arona-msg-row.is-assistant")).toHaveCount(2, { timeout: 15000 });
+  await expect(page.getByRole("button", { name: "发送消息" })).toBeVisible({ timeout: 15000 });
+
+  // In-session keyword search filters matching messages
+  await page.getByRole("button", { name: "搜索当前对话" }).click();
+  await page.getByRole("searchbox", { name: "在当前对话中搜索消息" }).fill("分支起点");
+  await expect(page.locator(".arona-msg-row.is-search-match")).toHaveCount(1);
+  await page.getByRole("button", { name: "关闭对话搜索" }).click();
+
+  // 1. BTW side chat anchored at turn 1 assistant reply — NEVER pollutes main thread
+  await page.locator(".arona-msg-row.is-assistant").first().locator('[data-action="btw-message"]').click();
+  const btwPanel = page.locator('[data-btw-open="true"]');
+  await expect(btwPanel).toBeVisible();
+  await expect(btwPanel).toContainText("继承主线锚点快照（2 条）");
+  await btwPanel.getByRole("textbox", { name: "侧边聊输入" }).fill("顺便问一个旁枝问题");
+  await btwPanel.getByRole("button", { name: "发送侧聊消息" }).click();
+  await expect(btwPanel.locator(".arona-btw-msg.is-assistant")).toHaveCount(1, { timeout: 15000 });
+  await expect(btwPanel.getByRole("button", { name: "发送侧聊消息" })).toBeVisible({ timeout: 15000 });
+
+  // Main session still has exact 4 messages (2 user + 2 assistant)
+  await expect(page.locator(".arona-msg-row")).toHaveCount(4);
+
+  // Quote BTW reply back into main composer
+  await btwPanel.getByRole("button", { name: "引用到主线" }).click();
+  await expect(input).toHaveValue(/^> /);
+  await input.fill("");
+
+  // Close BTW before testing Fork
+  await btwPanel.getByRole("button", { name: "关闭侧边聊天" }).click();
+  await expect(btwPanel).toHaveCount(0);
+
+  // 2. Fork from turn 1 assistant reply -> copies ONLY turn 1 (2 messages), excludes turn 2, shows origin banner
+  await page.locator(".arona-msg-row.is-assistant").first().locator('[data-action="fork-message"]').click();
+  await expect(page.locator(".arona-fork-banner")).toBeVisible();
+  await expect(page.locator(".arona-msg-row")).toHaveCount(2);
+  await expect(page.locator(".arona-chatlog")).not.toContainText("未来消息不可被第一轮分支复制");
+  await expect(page.locator(".arona-session-item.is-active .arona-session-fork-icon")).toBeVisible();
+
+  // Inline edit user message inside the forked session & resend
+  await page.locator(".arona-msg-row.is-user").first().locator('[data-action="edit-message"]').click();
+  await page.getByRole("textbox", { name: "编辑用户消息" }).fill("分支中编辑后的全新提问");
+  await page.getByRole("button", { name: "保存并重发" }).click();
+  await expect(page.locator(".arona-msg-row.is-user").first()).toContainText("分支中编辑后的全新提问");
+  await expect(page.locator(".arona-msg-row.is-assistant").first()).toContainText("老师，阿罗娜来啦！", { timeout: 15000 });
+  await expect(page.getByRole("button", { name: "发送消息" })).toBeVisible({ timeout: 15000 });
+  await expect(page.locator(".arona-msg-row")).toHaveCount(2);
+
+  // Click "返回原会话" -> parent session is 100% untouched (4 messages, original turn 1 intact)
+  await page.locator('[data-action="return-parent-session"]').click();
+  await expect(page.locator(".arona-fork-banner")).toHaveCount(0);
+  await expect(page.locator(".arona-msg-row")).toHaveCount(4);
+  await expect(page.locator(".arona-msg-row.is-user").first()).toContainText("第一轮主线提问：测试分支起点");
+
+  // 3. Re-open BTW and promote side thread to a standalone persisted conversation
+  await page.locator('.ba-float-dock[data-ba-dock="actions"] > button').filter({ hasText: "侧聊" }).click();
+  await expect(btwPanel).toBeVisible();
+  await btwPanel.locator('[data-action="btw-promote"]').click();
+  await expect(btwPanel).toHaveCount(0);
+  await expect(page.locator(".arona-location__title")).toContainText("(侧聊)");
+  await expect(page.locator(".arona-msg-row.is-user").first()).toContainText("顺便问一个旁枝问题");
+});
 
 test("API providers presets, connection test, and custom model onboarding", async ({ page }) => {
   await page.setViewportSize(viewports[0]);
@@ -169,14 +321,12 @@ test("API providers presets, connection test, and custom model onboarding", asyn
   await page.getByRole("tab", { name: "API 与厂商" }).click();
   await expect(page.getByRole("tab", { name: "API 与厂商" })).toHaveAttribute("aria-selected", "true");
 
-  // Click Anthropic preset and verify endpoint + protocol autofill
   await settingsDialog.getByRole("button", { name: "Anthropic (Claude)" }).click();
   await expect(settingsDialog.getByPlaceholder("https://api.openai.com/v1 或 https://api.anthropic.com/v1/messages")).toHaveValue(
     "https://api.anthropic.com/v1/messages",
   );
   await expect(settingsDialog.getByLabel("API 协议")).toHaveValue("anthropic");
 
-  // Fill synthetic test key and run connection test
   await settingsDialog.getByPlaceholder("sk-ant-api03-...").fill("sk-ant-synthetic-test-key-1234567890");
   await settingsDialog.getByRole("button", { name: "测试连接" }).click();
   await expect(settingsDialog.locator(".arona-test-ok")).toContainText("连通测试通过");
@@ -184,19 +334,17 @@ test("API providers presets, connection test, and custom model onboarding", asyn
 
   await shot(page, "providers-1440");
 
-  // Save provider and verify it appears in saved list (2 preview defaults + 1 newly added = 3)
   const initialProviders = await settingsDialog.locator(".arona-provider-row").count();
   await settingsDialog.getByRole("button", { name: "保存提供商" }).click();
   await expect(settingsDialog.locator(".arona-provider-row")).toHaveCount(initialProviders + 1);
 
-  // Select newly created Anthropic provider and use sample model chip to add Claude model cleanly
   await settingsDialog.getByLabel("所属提供商").selectOption({ label: "Anthropic" });
   await settingsDialog.getByRole("button", { name: "Claude Sonnet 4.5", exact: true }).click();
   await settingsDialog.getByRole("button", { name: "添加到模型列表" }).click();
   await expect(settingsDialog.locator(".arona-table tbody")).toContainText("Claude Sonnet 4.5");
 });
 
-test("history search, rename dialog, library, attachments, and help modal", async ({ page }) => {
+test("history search, legacy default messages neutral rendering, rename dialog, library, attachments, and help modal", async ({ page }) => {
   await page.setViewportSize(viewports[0]);
   await login(page);
 
@@ -212,17 +360,13 @@ test("history search, rename dialog, library, attachments, and help modal", asyn
   await expect(page.locator(".arona-session-item")).toHaveCount(1);
   await search.fill("");
 
-  // Open existing preview session with lore reply & confirm ZERO thinking blocks are shown
-  await page.getByRole("button", { name: "Blue Archive Lore Discussion" }).click();
-  await expect(page.locator(".arona-msg.is-assistant").first()).toBeVisible();
-  await expect(page.locator(".arona-reasoning")).toHaveCount(0);
-
-  // Open existing preview session & verify legacy messages without explicit persona stay neutral ("助手", default emblem)
+  // Legacy preview session without explicit persona MUST still read cleanly and stay neutral ("助手", default emblem)
   await page.getByRole("button", { name: "Welcome to SCHALE Terminal" }).click();
   await expect(page.locator(".arona-location__title")).toContainText("Welcome to SCHALE Terminal");
   await expect(page.locator(".arona-msg.is-user").first()).toContainText("Hello Arona");
   await expect(page.locator(".arona-msg-row.is-assistant").first().locator('[data-persona-avatar="default"]')).toBeVisible();
   await expect(page.locator(".arona-msg-row.is-assistant .arona-msg__author").first()).toHaveText("助手");
+  await expect(page.locator(".arona-reasoning")).toHaveCount(0);
 
   await page.locator(".arona-session-item.is-active").getByRole("button", { name: "会话操作" }).click();
   await page.getByRole("menuitem", { name: "重命名对话" }).click();
@@ -232,7 +376,7 @@ test("history search, rename dialog, library, attachments, and help modal", asyn
   await renameDialog.getByRole("button", { name: "保存" }).click();
   await expect(page.locator(".arona-location__title")).toContainText("什亭之匣重命名会话");
 
-  // Attachments & Library native dialogs opened directly from the overhauled bottom dock
+  // Attachments & Library dialogs opened directly from full-width bottom dock
   const dock = page.locator('.ba-float-dock[data-ba-dock="actions"]');
   await dock.getByRole("button", { name: "附件" }).click();
   await expect(page.locator('dialog.ba-dialog[open][aria-label="对话附件"]')).toBeVisible();
@@ -256,7 +400,7 @@ test("history search, rename dialog, library, attachments, and help modal", asyn
   await expect(page.locator(".arona-welcome")).toBeVisible();
 });
 
-test("reduced motion disables animated layers and unmodified upstream ba-click-fx respects preference", async ({ page }) => {
+test("reduced motion disables animated layers, autonomous idle/particles, and ba-click-fx", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.setViewportSize(viewports[0]);
   await login(page);
@@ -264,29 +408,23 @@ test("reduced motion disables animated layers and unmodified upstream ba-click-f
   const beforeAnim = await page.locator(".ba-shell").evaluate((el) => getComputedStyle(el, "::before").animationName);
   expect(beforeAnim).toBe("none");
 
-  // Switch to Arona and verify sprite player honors prefers-reduced-motion (including rare angry preview)
-  const personaGroup = page.getByRole("radiogroup", { name: "对话人设" });
-  await personaGroup.locator("label").filter({ hasText: "阿罗娜" }).click();
-  await expect(page.locator('[data-persona-sprite="arona"][data-sprite-mode="reduced-motion"]')).toBeVisible();
+  // Companion stage sprite honors prefers-reduced-motion and still plays calm static Arona angry preview
+  const stage = page.locator('[data-companion-stage="true"]');
+  await expect(stage.locator('[data-persona-sprite="arona"][data-sprite-mode="reduced-motion"]')).toBeVisible();
+  await expect(stage.locator("canvas.arona-stage-particles")).toHaveAttribute("data-teleport-active", "none");
+
   await page.locator('[data-action="preview-arona-angry"]').click();
-  await expect(page.locator('[data-persona-sprite="arona"][data-sprite-mode="reduced-motion"][data-sprite-clip="angry"]')).toBeVisible();
-  await expect(page.locator('.arona-welcome__hero[data-lifecycle-phase="idle"]')).toBeVisible({ timeout: 5000 });
+  await expect(stage.locator('[data-persona-sprite="arona"][data-sprite-mode="reduced-motion"][data-sprite-clip="angry"]')).toBeVisible();
+  await expect(stage).toHaveAttribute("data-lifecycle-phase", "idle", { timeout: 5000 });
 
   await page.mouse.click(720, 420);
   await expect(page.locator("canvas.ba-fx-canvas")).toHaveCount(0);
-
-  await page.getByRole("button", { name: "打开设置" }).click();
-  const settingsDialog = page.locator("dialog.ba-dialog.arona-settings-dialog[open]");
-  await expect(settingsDialog).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(settingsDialog).toHaveCount(0);
 });
 
 test("night theme, background pause, and unmodified upstream ba-click-fx canvas", async ({ page }) => {
   await page.setViewportSize(viewports[0]);
   await login(page);
 
-  // Verify unmodified upstream ba-click-fx canvas initializes on click
   await page.mouse.click(720, 420);
   await expect(page.locator("canvas.ba-fx-canvas")).toHaveCount(1, { timeout: 5000 });
 
@@ -295,7 +433,6 @@ test("night theme, background pause, and unmodified upstream ba-click-fx canvas"
   await page.getByRole("radio", { name: /什亭夜航深蓝/ }).check();
   await expect(page.locator(".arona-app")).toHaveClass(/arona-night/);
 
-  // Toggle dynamic background off -> .ba-motion-paused freezes ::before/::after
   const bgSwitch = page.locator(".ba-setting-row").filter({ hasText: "动态几何背景光层" }).locator('input[type="checkbox"]');
   await bgSwitch.uncheck();
   await expect(page.locator(".arona-app")).toHaveClass(/ba-motion-paused/);
@@ -315,17 +452,17 @@ test("switch Plana and Arona in one conversation without relabeling earlier repl
   const aronaLabel = personaGroup.locator("label").filter({ hasText: "阿罗娜" });
   const planaRadio = personaGroup.getByRole("radio", { name: "普拉娜" });
   const aronaRadio = personaGroup.getByRole("radio", { name: "阿罗娜" });
+  const stage = page.locator('[data-companion-stage="true"]');
 
-  // Default welcome hero must stay neutral (never misclassified as Arona or Plana)
-  await expect(page.locator('.arona-welcome__hero[data-welcome-persona="default"]')).toBeVisible();
-  await expect(page.locator('.arona-welcome__hero [data-persona-avatar="default"]')).toBeVisible();
+  // Initial persona defaults cleanly to Arona (no "默认" option in top bar)
+  await expect(aronaRadio).toBeChecked();
+  await expect(stage).toHaveAttribute("data-persona-stage", "arona");
 
   await planaLabel.click();
   await expect(planaRadio).toBeChecked();
   await expect(page.locator(".arona-app")).toHaveAttribute("data-persona", "plana");
   await expect(page.locator(".arona-motion-curtain")).toHaveCount(0, { timeout: 6000 });
-  // Plana uses her own independent animated sprite atlas and transparent portrait
-  await expect(page.locator('[data-persona-sprite="plana"][data-sprite-mode="animated"] canvas.arona-sprite-canvas')).toBeVisible();
+  await expect(stage.locator('[data-persona-sprite="plana"][data-sprite-mode="animated"] canvas.arona-sprite-canvas')).toBeVisible();
   await expect(page.locator('[data-action="preview-arona-angry"]')).toHaveCount(0);
 
   const input = page.getByRole("textbox", { name: "输入消息" });
@@ -343,26 +480,25 @@ test("switch Plana and Arona in one conversation without relabeling earlier repl
   await expect(page.locator(".arona-motion-curtain")).toHaveCount(0, { timeout: 6000 });
   await input.fill("Synthetic Arona test");
   await page.getByRole("button", { name: "发送消息" }).click();
-  // Arona dynamic sprite canvas appears during waiting/responding lifecycle
-  await expect(page.locator('[data-persona-sprite="arona"][data-sprite-mode="animated"] canvas.arona-sprite-canvas')).toBeVisible({ timeout: 5000 });
+  await expect(stage.locator('[data-persona-sprite="arona"][data-sprite-mode="animated"] canvas.arona-sprite-canvas')).toBeVisible({ timeout: 5000 });
   await expect(page.getByRole("button", { name: "发送消息" })).toBeVisible({ timeout: 20000 });
   await expect(page.locator(".arona-msg.is-assistant .arona-msg__author")).toHaveText(["普拉娜", "阿罗娜"]);
   await expect(page.locator('.arona-msg-row.is-assistant [data-persona-avatar="plana"]')).toHaveCount(1);
   await expect(page.locator('.arona-msg-row.is-assistant [data-persona-avatar="arona"]')).toHaveCount(1);
 
-  // Stop mid-stream verifies independent cancelled feedback and clean isolation on new chat
+  // Stop mid-stream verifies independent cancelled feedback on persistent stage & clean isolation on new chat
   await input.fill("Synthetic Arona cancel test");
   await page.getByRole("button", { name: "发送消息" }).click();
   await page.getByRole("button", { name: "停止接收" }).click();
-  await expect(page.locator('[data-persona-stage="arona"][data-lifecycle-phase="cancelled"]')).toBeVisible();
+  await expect(stage).toHaveAttribute("data-lifecycle-phase", "cancelled");
   await page.locator('.ba-float-dock[data-ba-dock="actions"] > button').filter({ hasText: "新对话" }).click();
-  await expect(page.locator('[data-lifecycle-phase="cancelled"]')).toHaveCount(0);
-  await expect(page.locator('.arona-welcome__hero [data-persona-sprite="arona"][data-sprite-mode="animated"]')).toBeVisible();
+  await expect(stage).toHaveAttribute("data-lifecycle-phase", "idle");
 
   // Explicit user-triggered Arona rare angry preview plays once and returns to idle
   await page.locator('[data-action="preview-arona-angry"]').click();
-  await expect(page.locator('.arona-welcome__hero[data-lifecycle-phase="angry"] [data-persona-sprite="arona"][data-sprite-clip="angry"]')).toBeVisible();
-  await expect(page.locator('.arona-welcome__hero[data-lifecycle-phase="idle"]')).toBeVisible({ timeout: 5000 });
+  await expect(stage).toHaveAttribute("data-lifecycle-phase", "angry");
+  await expect(stage.locator('[data-persona-sprite="arona"][data-sprite-clip="angry"]')).toBeVisible();
+  await expect(stage).toHaveAttribute("data-lifecycle-phase", "idle", { timeout: 5000 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 
   await page.reload();

@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "character": "plana",
+  "state": "sit",
+  "sheet": "plana-sit-strip.png",
+  "size": {
+    "width": 1152,
+    "height": 208
+  },
+  "cell": {
+    "width": 192,
+    "height": 208
+  },
+  "grid": {
+    "columns": 6,
+    "rows": 1
+  },
+  "loop": true,
+  "reducedMotionFrame": 1,
+  "totalDurationMs": 3000,
+  "sourceSha256": "5f19e064f699bd2d9096325c7dc0ad7c4c0efe8b2fd08c6bf777a45a8a24fb4b",
+  "frames": [
+    {
+      "rowIndex": 0,
+      "columnIndex": 0,
+      "durationMs": 560
+    },
+    {
+      "rowIndex": 0,
+      "columnIndex": 1,
+      "durationMs": 480
+    },
+    {
+      "rowIndex": 0,
+      "columnIndex": 2,
+      "durationMs": 440
+    },
+    {
+      "rowIndex": 0,
+      "columnIndex": 3,
+      "durationMs": 540
+    },
+    {
+      "rowIndex": 0,
+      "columnIndex": 4,
+      "durationMs": 460
+    },
+    {
+      "rowIndex": 0,
+      "columnIndex": 5,
+      "durationMs": 520
+    }
+  ],
+  "notes": "Plana sitting calmly on a stool daydreaming with gentle pink halo"
+}

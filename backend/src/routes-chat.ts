@@ -223,8 +223,17 @@ import {
   type LiveSubscriber,
 } from "./chat-stream";
 import { TOOLS, getAvailableTools } from "./tools";
-import { buildChatRequestBody, resolveChatEndpointUrl, resolveProviderProtocol, type GenericChatMessage, type GenericToolDefinition } from "./llm-adapter";
-import { type UsageSummary } from "@arona-chat/shared";
+import {
+  UnifiedSseParser,
+  buildChatRequestBody,
+  buildUpstreamHeaders,
+  extractNonStreamCompletion,
+  resolveChatEndpointUrl,
+  resolveProviderProtocol,
+  type GenericChatMessage,
+  type GenericToolDefinition,
+} from "./llm-adapter";
+import { ThinkingStreamFilter, stripThinkingContent, type BtwContextMessage, type UsageSummary } from "@arona-chat/shared";
 import { SessionRepository, MessageRepository, AttachmentRepository } from "./repositories";
 
 app.post("/api/chat/stream", async (c) => {
@@ -243,6 +252,7 @@ app.post("/api/chat/stream", async (c) => {
     model?: string;
     persona?: unknown;
     regenerate_user_message_id?: string;
+    edit_user_message_id?: string;
     request_source?: string;
     max_output_tokens_override?: number;
     client_request_id?: string;
@@ -253,7 +263,13 @@ app.post("/api/chat/stream", async (c) => {
   const sessionId = body.session_id?.trim();
   let message = body.message?.trim() ?? "";
   const regenerateUserMessageId = body.regenerate_user_message_id?.trim() ?? "";
-  const requestSource = body.request_source?.trim() === "regenerate_message" ? "regenerate_message" : "send_message";
+  const editUserMessageId = body.edit_user_message_id?.trim() ?? "";
+  const requestSource =
+    body.request_source?.trim() === "regenerate_message"
+      ? "regenerate_message"
+      : body.request_source?.trim() === "edit_message" && editUserMessageId
+        ? "edit_message"
+        : "send_message";
   const requestedAttachmentIds = Array.from(
     new Set(
       (body.attachments ?? [])
@@ -291,8 +307,23 @@ app.post("/api/chat/stream", async (c) => {
 
   let userMessageId: string;
   let effectiveRegenerateUserMessageId = regenerateUserMessageId;
-  let shouldInsertUserMessage = !effectiveRegenerateUserMessageId;
-  if (effectiveRegenerateUserMessageId) {
+  let shouldInsertUserMessage = !effectiveRegenerateUserMessageId && requestSource !== "edit_message";
+  if (requestSource === "edit_message" && editUserMessageId) {
+    const existingUserMessage = await messageRepo.findUserMessage(editUserMessageId, sessionId);
+    if (!existingUserMessage) {
+      return c.json({ error: "edit_user_message_id is invalid for this session." }, 404);
+    }
+    const priorHistory = await listSessionMessages(c, sessionId, auth.sub);
+    const editIdx = priorHistory.findIndex((item) => item.id === editUserMessageId && item.role === "user");
+    if (editIdx < 0) {
+      return c.json({ error: "edit_user_message_id not found in session history." }, 404);
+    }
+    const trailingIds = priorHistory.slice(editIdx + 1).map((item) => item.id);
+    await messageRepo.updateMessageContent(editUserMessageId, sessionId, message);
+    await messageRepo.deleteMessagesByIds(sessionId, trailingIds);
+    userMessageId = editUserMessageId;
+    shouldInsertUserMessage = false;
+  } else if (effectiveRegenerateUserMessageId) {
     const existingUserMessage = await messageRepo.findUserMessage(effectiveRegenerateUserMessageId, sessionId);
     if (!existingUserMessage) {
       const hasContentForNewUserMessage =
@@ -725,4 +756,160 @@ app.get("/api/stats/usage", async (c) => {
 
   const limits = await getUserLimitsStatus(c, auth.sub, auth.isAdmin);
   return c.json({ summary, limits });
+});
+
+app.post("/api/chat/btw/stream", async (c) => {
+  const auth = await requireAuth(c);
+  if (auth instanceof Response) return auth;
+
+  const body = await c.req.json<{
+    session_id?: string | null;
+    anchor_messages?: BtwContextMessage[];
+    btw_messages?: BtwContextMessage[];
+    persona?: unknown;
+    model?: string;
+    max_output_tokens_override?: number;
+  }>();
+
+  const persona = body.persona === undefined ? "arona" : body.persona;
+  if (!isChatPersona(persona)) return c.json({ error: "Invalid persona selection." }, 400);
+
+  const anchorMessages = (Array.isArray(body.anchor_messages) ? body.anchor_messages : []).filter(
+    (m) => (m.role === "user" || m.role === "assistant") && typeof m.content === "string" && m.content.trim().length > 0,
+  );
+  const btwMessages = (Array.isArray(body.btw_messages) ? body.btw_messages : []).filter(
+    (m) => (m.role === "user" || m.role === "assistant") && typeof m.content === "string" && m.content.trim().length > 0,
+  );
+  if (btwMessages.length === 0) {
+    return c.json({ error: "btw_messages must contain at least one message." }, 400);
+  }
+
+  const db = c.env.D1_DB;
+  const selectedModelId = body.model?.trim() || (await getSelectedModel(db, auth.sub));
+  if (!auth.isAdmin) {
+    const allowed = await isModelAllowed(db, selectedModelId, auth);
+    if (!allowed) return c.json({ error: `Model '${selectedModelId}' is not allowed or not supported.` }, 400);
+  }
+  const providerResolution = await resolveAiProvider(c.env, selectedModelId, auth);
+  if (providerResolution.isBuiltIn) {
+    const limitCheck = await checkRequestLimits(c.env, auth.sub, auth.isAdmin, true);
+    if (!limitCheck.allowed) return c.json({ error: limitCheck.error }, 429);
+  }
+
+  const chatSettings = await getChatSettings(db, auth.sub);
+  const maxOverride = normalizeMaxOutputTokens(String(body.max_output_tokens_override ?? chatSettings.max_output_tokens));
+  const systemBase = await buildInjectedSystemPrompt(db, c.env, auth.sub, persona);
+  const btwGuidance =
+    anchorMessages.length > 0
+      ? "\n\n[Side-chat (BTW) mode: The earlier messages are a frozen read-only snapshot from the main conversation up to the anchor point. Answer concisely and independently.]"
+      : "\n\n[Side-chat (BTW) mode: Standalone side conversation.]";
+
+  const genericMessages: GenericChatMessage[] = [
+    { role: "system", content: `${systemBase}${btwGuidance}` },
+    ...anchorMessages.slice(-24).map((m) => ({ role: m.role, content: m.content })),
+    ...btwMessages.slice(-24).map((m) => ({ role: m.role, content: m.content })),
+  ];
+
+  const apiEndpoint = providerResolution.endpoint;
+  const resolvedProtocol = resolveProviderProtocol(apiEndpoint, providerResolution.apiKey, providerResolution.protocol);
+  const selectedModel = providerResolution.modelName;
+  const resolvedChatUrl = resolveChatEndpointUrl(apiEndpoint, resolvedProtocol, selectedModel, true);
+  const headers = buildUpstreamHeaders(apiEndpoint, resolvedProtocol, providerResolution.apiKey, c.req.url);
+  const upstreamBody = buildChatRequestBody({
+    endpoint: apiEndpoint,
+    protocol: resolvedProtocol,
+    modelName: selectedModel,
+    messages: genericMessages,
+    stream: true,
+    maxOutputTokens: maxOverride,
+    disableMaxOutputTokens: Boolean(chatSettings.disable_max_output_tokens),
+    reasoningEffort: chatSettings.reasoning_effort,
+    excludeReasoning: shouldExcludeReasoning(selectedModelId, selectedModel),
+    serviceTier: chatSettings.service_tier,
+    isBuiltIn: providerResolution.isBuiltIn,
+    tools: [],
+    hasPdfAttachment: false,
+  });
+
+  const stream = new ReadableStream({
+    async start(controller) {
+      const send = (payload: Record<string, unknown>) => {
+        controller.enqueue(encoder.encode(`data: ${JSON.stringify(payload)}\n\n`));
+      };
+      try {
+        const upstream = await fetch(resolvedChatUrl, {
+          method: "POST",
+          headers,
+          body: JSON.stringify(upstreamBody),
+          signal: c.req.raw.signal,
+        });
+        if (!upstream.ok) {
+          const errText = (await upstream.text().catch(() => "")).slice(0, 400);
+          send({ type: "error", error: `HTTP ${upstream.status}: ${errText || upstream.statusText}` });
+          controller.close();
+          return;
+        }
+        const contentType = (upstream.headers.get("content-type") || "").toLowerCase();
+        const thinkingFilter = new ThinkingStreamFilter();
+        if (contentType.includes("application/json") && !contentType.includes("text/event-stream")) {
+          const json = (await upstream.json()) as Record<string, unknown>;
+          const text = stripThinkingContent(extractNonStreamCompletion(resolvedProtocol, json, selectedModel).text);
+          if (text) send({ type: "content_delta", content_delta: text });
+        } else if (upstream.body) {
+          const parser = new UnifiedSseParser(resolvedProtocol);
+          const reader = upstream.body.getReader();
+          const dec = new TextDecoder();
+          let buf = "";
+          const processBlock = (rawBlock: string) => {
+            const lines = rawBlock
+              .split(/\r?\n/)
+              .filter((line) => line.startsWith("data:"))
+              .map((line) => (line.slice(5).startsWith(" ") ? line.slice(6) : line.slice(5)));
+            const joined = lines.join("\n").trim();
+            if (!joined || joined === "[DONE]") return;
+            let parsed: unknown;
+            try {
+              parsed = JSON.parse(joined);
+            } catch {
+              return;
+            }
+            const ev = parser.parseJsonPayload(parsed);
+            if (ev.contentDelta) {
+              const visible = thinkingFilter.push(ev.contentDelta);
+              if (visible) send({ type: "content_delta", content_delta: visible });
+            }
+            if (ev.error) throw new Error(ev.error);
+          };
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            buf += dec.decode(value, { stream: true });
+            while (true) {
+              const m = /\r?\n\r?\n/.exec(buf);
+              if (!m || m.index === undefined) break;
+              const block = buf.slice(0, m.index);
+              buf = buf.slice(m.index + m[0].length);
+              processBlock(block);
+            }
+          }
+          buf += dec.decode();
+          if (buf.trim()) processBlock(buf);
+          const tail = thinkingFilter.flush();
+          if (tail) send({ type: "content_delta", content_delta: tail });
+        }
+        send({ type: "done", model: selectedModel });
+      } catch (err) {
+        send({ type: "error", error: err instanceof Error ? err.message : "Side-chat stream failed." });
+      } finally {
+        controller.close();
+      }
+    },
+  });
+
+  return new Response(stream, {
+    headers: {
+      "Content-Type": "text/event-stream; charset=utf-8",
+      "Cache-Control": "no-cache, no-transform",
+    },
+  });
 });

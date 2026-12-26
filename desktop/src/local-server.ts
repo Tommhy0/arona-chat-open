@@ -8,6 +8,7 @@ import {
   type AiModel,
   AiProvider,
   AiProviderProtocol,
+  BtwContextMessage,
   ChatGenerationSettings,
   ChatPersona,
   ChatShare,
@@ -287,7 +288,7 @@ function buildSystemPrompt(persona: ChatPersona | undefined, timezone: string, u
 function createInitialState(): DesktopState {
   const now = Date.now();
   return {
-    schema_version: 28,
+    schema_version: 29,
     profile: {
       username: "老师",
       avatar_key: null,
@@ -298,6 +299,7 @@ function createInitialState(): DesktopState {
       ethereal_streaming_style: "buffered",
       send_shortcut: "ctrl_enter",
       conversation_library_enabled: true,
+      persona_idle_actions_enabled: true,
       updated_at: now,
     },
     workspaces: [
@@ -1097,6 +1099,9 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
           ...(typeof body.conversation_library_enabled === "boolean"
             ? { conversation_library_enabled: body.conversation_library_enabled }
             : {}),
+          ...(typeof body.persona_idle_actions_enabled === "boolean"
+            ? { persona_idle_actions_enabled: body.persona_idle_actions_enabled }
+            : {}),
           updated_at: Date.now(),
         };
         saveState();
@@ -1668,6 +1673,118 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
         return;
       }
 
+      // Fork session from a specific message (inclusive prefix copy, original session untouched)
+      const sessionForkMatch = /^\/api\/sessions\/([^/]+)\/fork$/.exec(pathname);
+      if (sessionForkMatch && method === "POST") {
+        const sourceId = decodeURIComponent(sessionForkMatch[1]);
+        const body = await readJsonBody<{ message_id?: string; title?: string }>(req);
+        const targetMessageId = (body.message_id || "").trim();
+        const sourceSession = state.sessions.find((s) => s.id === sourceId && s.workspace_id === state.active_workspace_id);
+        if (!sourceSession) {
+          sendJson(res, 404, { error: "未找到源会话。" });
+          return;
+        }
+        const sourceMessages = state.messages[sourceId] ?? [];
+        const targetIdx = targetMessageId
+          ? sourceMessages.findIndex((m) => m.id === targetMessageId)
+          : sourceMessages.length - 1;
+        if (targetIdx < 0) {
+          sendJson(res, 404, { error: "未找到指定的分支消息节点。" });
+          return;
+        }
+
+        const now = Date.now();
+        const forkedSessionId = crypto.randomUUID();
+        const defaultTitle = `${(sourceSession.title || "新对话").replace(/\s*\(分支\)\s*$/, "")} (分支)`;
+        const nextTitle = (body.title?.trim() || defaultTitle).slice(0, 60);
+        const forkedSession: StoredSession = {
+          id: forkedSessionId,
+          workspace_id: sourceSession.workspace_id,
+          title: nextTitle,
+          created_at: now,
+          archived_at: null,
+          pinned_at: null,
+          parent_session_id: sourceSession.id,
+          forked_from_message_id: sourceMessages[targetIdx].id,
+          forked_at: now,
+        };
+        const copiedMessages: Message[] = sourceMessages.slice(0, targetIdx + 1).map((msg, idx) => ({
+          ...msg,
+          id: crypto.randomUUID(),
+          session_id: forkedSessionId,
+          attachments: (msg.attachments ?? []).map((att) => ({ ...att })),
+          created_at: Number.isFinite(Number(msg.created_at)) ? Number(msg.created_at) : now + idx,
+        }));
+
+        state.sessions.unshift(forkedSession);
+        state.messages[forkedSessionId] = copiedMessages;
+        saveState();
+
+        const publicMessages = copiedMessages.map((m) => ({
+          ...m,
+          attachments: (m.attachments ?? []).map((att) => ({
+            ...att,
+            url: state.files.some((f) => f.id === att.id) ? toPublicFileUrl(att.id) : att.url,
+          })),
+        }));
+        sendJson(res, 200, { session: forkedSession, messages: publicMessages });
+        return;
+      }
+
+      // Promote BTW side-chat or imported messages into a brand-new standalone session
+      if (pathname === "/api/sessions/import" && method === "POST") {
+        const body = await readJsonBody<{
+          title?: string;
+          parent_session_id?: string | null;
+          forked_from_message_id?: string | null;
+          messages?: Array<{
+            role?: "user" | "assistant";
+            content?: string;
+            persona?: ChatPersona | null;
+            model?: string | null;
+            created_at?: number;
+          }>;
+        }>(req);
+        const rawMessages = Array.isArray(body.messages) ? body.messages : [];
+        const validMessages = rawMessages.filter(
+          (m) => (m.role === "user" || m.role === "assistant") && typeof m.content === "string" && m.content.trim().length > 0,
+        );
+        if (validMessages.length === 0) {
+          sendJson(res, 400, { error: "没有可保存的消息内容。" });
+          return;
+        }
+        const now = Date.now();
+        const newSessionId = crypto.randomUUID();
+        const firstUser = validMessages.find((m) => m.role === "user")?.content?.trim() || "侧聊对话";
+        const newSession: StoredSession = {
+          id: newSessionId,
+          workspace_id: state.active_workspace_id,
+          title: (body.title?.trim() || firstUser.slice(0, 40) || "侧聊对话").slice(0, 60),
+          created_at: now,
+          archived_at: null,
+          pinned_at: null,
+          parent_session_id: body.parent_session_id?.trim() || null,
+          forked_from_message_id: body.forked_from_message_id?.trim() || null,
+          forked_at: body.parent_session_id ? now : null,
+        };
+        const persistedMessages: Message[] = validMessages.map((m, idx) => ({
+          id: crypto.randomUUID(),
+          session_id: newSessionId,
+          role: m.role as "user" | "assistant",
+          content: m.role === "assistant" ? stripThinkingContent(m.content || "") : (m.content || "").trim(),
+          attachments: [],
+          created_at: Number.isFinite(Number(m.created_at)) ? Number(m.created_at) : now + idx,
+          model: m.role === "assistant" ? (m.model ?? null) : null,
+          persona: m.role === "assistant" ? (m.persona ?? null) : null,
+          reasoning_summary: null,
+        }));
+        state.sessions.unshift(newSession);
+        state.messages[newSessionId] = persistedMessages;
+        saveState();
+        sendJson(res, 200, { session: newSession, messages: persistedMessages });
+        return;
+      }
+
       // Shares (local read-only snapshots)
       const sessionSharesMatch = /^\/api\/sessions\/([^/]+)\/shares$/.exec(pathname);
       if (sessionSharesMatch) {
@@ -1897,6 +2014,236 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
         return;
       }
 
+      // Ephemeral BTW side-chat streaming (never mutates main session history)
+      if (pathname === "/api/chat/btw/stream" && method === "POST") {
+        const body = await readJsonBody<{
+          session_id?: string | null;
+          anchor_messages?: BtwContextMessage[];
+          btw_messages?: BtwContextMessage[];
+          persona?: ChatPersona;
+          model?: string;
+          max_output_tokens_override?: number | null;
+        }>(req);
+
+        const persona: ChatPersona =
+          body.persona === "arona" || body.persona === "plana" || body.persona === "default"
+            ? body.persona
+            : "arona";
+        const anchorMessages = Array.isArray(body.anchor_messages)
+          ? body.anchor_messages.filter(
+              (m) => (m.role === "user" || m.role === "assistant") && typeof m.content === "string" && m.content.trim().length > 0,
+            )
+          : [];
+        const btwMessages = Array.isArray(body.btw_messages)
+          ? body.btw_messages.filter(
+              (m) => (m.role === "user" || m.role === "assistant") && typeof m.content === "string" && m.content.trim().length > 0,
+            )
+          : [];
+
+        if (btwMessages.length === 0) {
+          sendJson(res, 400, { error: "侧聊消息不能为空。" });
+          return;
+        }
+
+        res.writeHead(200, {
+          "Content-Type": "text/event-stream; charset=utf-8",
+          "Cache-Control": "no-cache, no-transform",
+          Connection: "keep-alive",
+        });
+
+        const sendSse = (payload: Record<string, unknown>) => {
+          if (res.writableEnded) return;
+          res.write(`data: ${JSON.stringify(payload)}\n\n`);
+        };
+
+        const resolved = resolveModelAndProvider(body.model || state.selected_model);
+        if (!resolved) {
+          const hint =
+            persona === "plana"
+              ? "老师，当前尚未配置可用的大模型密钥。请打开「设置 → API 与厂商」添加提供商与模型后再发起侧聊。"
+              : "老师！还没配置大模型 API 密钥哦～请先在「设置 → API 与厂商」配置好模型，阿罗娜就能陪你在侧聊里随时讨论啦！";
+          sendSse({ type: "content_delta", content_delta: hint });
+          sendSse({ type: "done", model: null });
+          res.end();
+          return;
+        }
+
+        const { provider, model, apiKey } = resolved;
+        const protocol = resolveProviderProtocol(provider.endpoint, provider.protocol);
+        const upstreamModel = normalizeModelForProvider(provider.endpoint, protocol, model.model_id);
+        const url = resolveChatEndpointUrl(provider.endpoint, protocol, upstreamModel, true);
+        const headers = buildUpstreamHeaders(provider.endpoint, protocol, apiKey);
+
+        const basePrompt = buildSystemPrompt(persona, state.system_prompt_timezone, state.profile.username);
+        const btwGuidance =
+          anchorMessages.length > 0
+            ? "\n\n[Side-chat (BTW) mode: The earlier messages are a frozen read-only snapshot from the main conversation up to the anchor point. Answer the user's side question concisely and accurately without assuming any future edits to the main thread.]"
+            : "\n\n[Side-chat (BTW) mode: This is a lightweight standalone side conversation.]";
+
+        const genericMessages: GenericChatMessage[] = [
+          { role: "system", content: `${basePrompt}${btwGuidance}` },
+          ...anchorMessages.slice(-24).map((m) => ({ role: m.role, content: m.content })),
+          ...btwMessages.slice(-24).map((m) => ({ role: m.role, content: m.content })),
+        ];
+
+        const upstreamBody = buildChatRequestBody({
+          endpoint: provider.endpoint,
+          protocol,
+          modelName: upstreamModel,
+          messages: genericMessages,
+          stream: true,
+          maxOutputTokens: body.max_output_tokens_override ?? state.chat_settings.max_output_tokens,
+          disableMaxOutputTokens: state.chat_settings.disable_max_output_tokens,
+          reasoningEffort: state.chat_settings.reasoning_effort,
+          excludeReasoning: false,
+          serviceTier: state.chat_settings.service_tier,
+          hasPdfAttachment: false,
+        });
+
+        const abortController = new AbortController();
+        res.on("close", () => {
+          if (!res.writableEnded) {
+            abortController.abort();
+          }
+        });
+
+        const thinkingFilter = new ThinkingStreamFilter();
+        let fullContent = "";
+        let usagePrompt = 0;
+        let usageCompletion = 0;
+        let usageTotal = 0;
+        let usageCostOverride: number | null = null;
+
+        try {
+          const response = await fetch(url, {
+            method: "POST",
+            headers,
+            body: JSON.stringify(upstreamBody),
+            signal: abortController.signal,
+          });
+          if (!response.ok) {
+            const errText = await response.text().catch(() => "");
+            let detail = errText.slice(0, 400);
+            try {
+              const parsed = JSON.parse(errText) as { error?: { message?: string } | string; message?: string };
+              if (typeof parsed.error === "string") detail = parsed.error;
+              else if (parsed.error?.message) detail = parsed.error.message;
+              else if (parsed.message) detail = parsed.message;
+            } catch {
+              /* plain text */
+            }
+            throw new Error(`上游模型接口返回 HTTP ${response.status}（${provider.name}）：${detail || response.statusText}`);
+          }
+
+          const contentType = (response.headers.get("content-type") || "").toLowerCase();
+          if (contentType.includes("application/json") && !contentType.includes("text/event-stream")) {
+            const json = (await response.json()) as Record<string, unknown>;
+            const nonStream = extractNonStreamCompletion(protocol, json, upstreamModel);
+            fullContent = stripThinkingContent(nonStream.text);
+            if (nonStream.usage) {
+              if (typeof nonStream.usage.prompt_tokens === "number") usagePrompt = nonStream.usage.prompt_tokens;
+              if (typeof nonStream.usage.completion_tokens === "number") usageCompletion = nonStream.usage.completion_tokens;
+              if (typeof nonStream.usage.total_tokens === "number") usageTotal = nonStream.usage.total_tokens;
+              if (typeof nonStream.usage.cost === "number") usageCostOverride = nonStream.usage.cost;
+            }
+            if (fullContent) {
+              sendSse({ type: "content_delta", content_delta: fullContent });
+            }
+          } else if (response.body) {
+            const parser = new UnifiedSseParser(protocol);
+            const reader = response.body.getReader();
+            const decoder = new TextDecoder();
+            let sseBuffer = "";
+
+            const handleSseBlock = (rawBlock: string) => {
+              const dataLines: string[] = [];
+              for (const line of rawBlock.split(/\r?\n/)) {
+                if (!line.startsWith("data:")) continue;
+                const value = line.slice(5);
+                dataLines.push(value.startsWith(" ") ? value.slice(1) : value);
+              }
+              const joined = dataLines.join("\n").trim();
+              if (!joined || joined === "[DONE]") return;
+              let parsed: unknown;
+              try {
+                parsed = JSON.parse(joined);
+              } catch {
+                return;
+              }
+              const ev = parser.parseJsonPayload(parsed);
+              if (ev.contentDelta) {
+                const visible = thinkingFilter.push(ev.contentDelta);
+                if (visible) {
+                  fullContent += visible;
+                  sendSse({ type: "content_delta", content_delta: visible });
+                }
+              }
+              if (ev.error) {
+                throw new Error(ev.error);
+              }
+            };
+
+            while (true) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              sseBuffer += decoder.decode(value, { stream: true });
+              while (true) {
+                const match = /\r?\n\r?\n/.exec(sseBuffer);
+                if (!match || match.index === undefined) break;
+                const block = sseBuffer.slice(0, match.index);
+                sseBuffer = sseBuffer.slice(match.index + match[0].length);
+                handleSseBlock(block);
+              }
+            }
+            sseBuffer += decoder.decode();
+            if (sseBuffer.trim()) handleSseBlock(sseBuffer);
+            const trailingVisible = thinkingFilter.flush();
+            if (trailingVisible) {
+              fullContent += trailingVisible;
+              sendSse({ type: "content_delta", content_delta: trailingVisible });
+            }
+
+            const parsedUsage = parser.getUsage();
+            if (parsedUsage) {
+              if (typeof parsedUsage.prompt_tokens === "number") usagePrompt = parsedUsage.prompt_tokens;
+              if (typeof parsedUsage.completion_tokens === "number") usageCompletion = parsedUsage.completion_tokens;
+              if (typeof parsedUsage.total_tokens === "number") usageTotal = parsedUsage.total_tokens;
+              if (typeof parsedUsage.cost === "number") usageCostOverride = parsedUsage.cost;
+            }
+          }
+
+          const finalTotal = usageTotal || usagePrompt + usageCompletion;
+          if (finalTotal > 0) {
+            const estimatedCost =
+              usageCostOverride !== null
+                ? usageCostOverride
+                : (usagePrompt / 1_000_000) * (model.input_usd_per_million || 0) +
+                  (usageCompletion / 1_000_000) * (model.output_usd_per_million || 0);
+            state.usage_records.push({
+              id: crypto.randomUUID(),
+              session_id: `btw:${body.session_id || "standalone"}`,
+              model: model.model_id,
+              prompt_tokens: usagePrompt,
+              completion_tokens: usageCompletion,
+              total_tokens: finalTotal,
+              cost_usd: Number(estimatedCost.toFixed(8)),
+              date_utc: getCurrentUtcDate(),
+              created_at: Date.now(),
+            });
+            saveState();
+          }
+
+          sendSse({ type: "done", model: `${provider.name} / ${model.model_id}` });
+          if (!res.writableEnded) res.end();
+        } catch (error) {
+          if (!abortController.signal.aborted && !res.writableEnded) {
+            sendSse({ type: "error", error: error instanceof Error ? error.message : "侧聊调用失败。" });
+          }
+          if (!res.writableEnded) res.end();
+        }
+        return;
+      }
+
       // Chat stream submit
       if (pathname === "/api/chat/stream" && method === "POST") {
         const body = await readJsonBody<{
@@ -1904,10 +2251,11 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
           message?: string;
           attachments?: MessageAttachment[];
           new_session?: boolean;
-          request_source?: "send_message" | "regenerate_message";
+          request_source?: "send_message" | "regenerate_message" | "edit_message";
           persona?: ChatPersona;
           model?: string;
           regenerate_user_message_id?: string;
+          edit_user_message_id?: string;
           max_output_tokens_override?: number | null;
           client_request_id?: string;
         }>(req);
@@ -1916,6 +2264,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
         const content = (body.message || "").trim();
         const attachments = Array.isArray(body.attachments) ? body.attachments : [];
         const isRegenerate = body.request_source === "regenerate_message";
+        const isEdit = body.request_source === "edit_message" && Boolean(body.edit_user_message_id?.trim());
         const now = Date.now();
 
         let existingSession = state.sessions.find((s) => s.id === sessionId);
@@ -1934,9 +2283,24 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
         }
 
         const currentMsgs = state.messages[sessionId] ?? [];
-        let userMessageId = body.regenerate_user_message_id || body.client_request_id || crypto.randomUUID();
+        let userMessageId =
+          (isEdit ? body.edit_user_message_id?.trim() : body.regenerate_user_message_id) ||
+          body.client_request_id ||
+          crypto.randomUUID();
 
-        if (!isRegenerate) {
+        if (isEdit) {
+          const targetIdx = currentMsgs.findIndex((m) => m.id === userMessageId && m.role === "user");
+          if (targetIdx < 0) {
+            sendJson(res, 404, { error: "未找到要编辑的历史用户消息。" });
+            return;
+          }
+          const updatedUserMessage: Message = {
+            ...currentMsgs[targetIdx],
+            content,
+            ...(attachments.length > 0 ? { attachments } : {}),
+          };
+          state.messages[sessionId] = [...currentMsgs.slice(0, targetIdx), updatedUserMessage];
+        } else if (!isRegenerate) {
           const userMessage: Message = {
             id: userMessageId,
             session_id: sessionId,

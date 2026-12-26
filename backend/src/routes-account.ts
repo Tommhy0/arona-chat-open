@@ -245,8 +245,8 @@ import {
   type RegistrationResponseJSON,
   type WebAuthnCredential,
 } from "@simplewebauthn/server";
-import { SYSTEM_PROMPT_TIMEZONE_OPTIONS, type LogLevel, type AppTheme } from "@arona-chat/shared";
-import { ShareRepository } from "./repositories";
+import { SYSTEM_PROMPT_TIMEZONE_OPTIONS, stripThinkingContent, type LogLevel, type AppTheme, type ChatPersona } from "@arona-chat/shared";
+import { AttachmentRepository, MessageRepository, SessionRepository, ShareRepository } from "./repositories";
 
 app.post("/api/auth/password-login", async (c) => {
   return c.json({ error: "Password login is disabled. Please use Clerk or Passkey login." }, 403);
@@ -572,6 +572,7 @@ app.put("/api/profile", async (c) => {
     ethereal_streaming_style?: "typewriter" | "buffered";
     send_shortcut?: "ctrl_enter" | "enter";
     conversation_library_enabled?: boolean;
+    persona_idle_actions_enabled?: boolean;
   }>();
 
   const rawRow = await c.env.D1_DB
@@ -608,10 +609,14 @@ app.put("/api/profile", async (c) => {
     body.conversation_library_enabled === undefined
       ? currentProfile.conversation_library_enabled
       : Boolean(body.conversation_library_enabled);
+  const nextPersonaIdleActionsEnabled =
+    body.persona_idle_actions_enabled === undefined
+      ? (currentProfile.persona_idle_actions_enabled ?? true)
+      : Boolean(body.persona_idle_actions_enabled);
 
   await c.env.D1_DB
     .prepare(
-      "UPDATE profiles SET username = ?, avatar_key = ?, avatar_url_cache = NULL, avatar_url_cache_expires_at = NULL, dynamic_background = ?, theme = ?, arona_bubble_style = ?, ethereal_streaming_style = ?, send_shortcut = ?, conversation_library_enabled = ?, updated_at = ? WHERE user_id = ?",
+      "UPDATE profiles SET username = ?, avatar_key = ?, avatar_url_cache = NULL, avatar_url_cache_expires_at = NULL, dynamic_background = ?, theme = ?, arona_bubble_style = ?, ethereal_streaming_style = ?, send_shortcut = ?, conversation_library_enabled = ?, persona_idle_actions_enabled = ?, updated_at = ? WHERE user_id = ?",
     )
     .bind(
       username,
@@ -622,6 +627,7 @@ app.put("/api/profile", async (c) => {
       nextEtherealStreamingStyle,
       nextSendShortcut,
       nextConversationLibraryEnabled ? 1 : 0,
+      nextPersonaIdleActionsEnabled ? 1 : 0,
       Date.now(),
       auth.sub
     )
@@ -841,7 +847,7 @@ app.get("/api/sessions", async (c) => {
     ? "WHERE workspace_id = ? AND user_id = ?"
     : "WHERE workspace_id = ? AND user_id = ? AND archived_at IS NULL";
 
-  const query = `SELECT id, title, created_at, archived_at, pinned_at
+  const query = `SELECT id, title, created_at, archived_at, pinned_at, parent_session_id, forked_from_message_id, forked_at
        FROM sessions
        ${whereSql}
        ORDER BY CASE WHEN pinned_at IS NULL THEN 1 ELSE 0 END ASC, pinned_at DESC, created_at DESC
@@ -850,7 +856,16 @@ app.get("/api/sessions", async (c) => {
   const { results } = await c.env.D1_DB
     .prepare(query)
     .bind(activeWorkspaceId, auth.sub, limit + 1, offset)
-    .all<{ id: string; title: string; created_at: number; archived_at: number | null; pinned_at: number | null }>();
+    .all<{
+      id: string;
+      title: string;
+      created_at: number;
+      archived_at: number | null;
+      pinned_at: number | null;
+      parent_session_id: string | null;
+      forked_from_message_id: string | null;
+      forked_at: number | null;
+    }>();
 
   const rows = results ?? [];
   const hasMore = rows.length > limit;
@@ -1052,6 +1067,151 @@ app.get("/api/sessions/:id/messages", async (c) => {
   const messages = await listSessionMessages(c, sessionId, auth.sub);
     return c.json({ messages });
   });
+
+app.post("/api/sessions/:id/fork", async (c) => {
+  const auth = await requireAuth(c);
+  if (auth instanceof Response) return auth;
+
+  const sourceSessionId = c.req.param("id")?.trim();
+  if (!sourceSessionId) {
+    return c.json({ error: "Session id is required." }, 400);
+  }
+  const body = await c.req.json<{ message_id?: string; title?: string }>().catch(() => ({} as { message_id?: string; title?: string }));
+  const targetMessageId = body.message_id?.trim() || "";
+
+  const db = c.env.D1_DB;
+  const activeWorkspaceId = await getActiveWorkspaceId(db, auth.sub);
+  const sessionRepo = new SessionRepository(db);
+  const messageRepo = new MessageRepository(db);
+  const attachmentRepo = new AttachmentRepository(db);
+
+  const sourceSession = await sessionRepo.findSessionById(sourceSessionId, activeWorkspaceId);
+  if (!sourceSession || sourceSession.user_id !== auth.sub) {
+    return c.json({ error: "Source session not found." }, 404);
+  }
+
+  const sourceMessages = await listSessionMessages(c, sourceSessionId, auth.sub);
+  const targetIdx = targetMessageId
+    ? sourceMessages.findIndex((m) => m.id === targetMessageId)
+    : sourceMessages.length - 1;
+  if (targetIdx < 0) {
+    return c.json({ error: "Target message not found in source session." }, 404);
+  }
+
+  const now = Date.now();
+  const newSessionId = crypto.randomUUID();
+  const defaultTitle = `${(sourceSession.title || "New Chat").replace(/\s*\(分支\)\s*$/, "")} (分支)`;
+  const nextTitle = normalizeSessionTitle(body.title ?? defaultTitle) || "New Chat (分支)";
+
+  await sessionRepo.createSession(newSessionId, nextTitle, now, activeWorkspaceId, auth.sub, {
+    parentSessionId: sourceSession.id,
+    forkedFromMessageId: sourceMessages[targetIdx].id,
+    forkedAt: now,
+  });
+
+  const prefix = sourceMessages.slice(0, targetIdx + 1);
+  for (let i = 0; i < prefix.length; i += 1) {
+    const src = prefix[i];
+    const clonedId = crypto.randomUUID();
+    await messageRepo.createMessage(
+      clonedId,
+      newSessionId,
+      src.role,
+      src.content,
+      src.model ?? null,
+      Number.isFinite(Number(src.created_at)) ? Number(src.created_at) : now + i,
+      src.persona ?? null,
+    );
+    for (const att of src.attachments ?? []) {
+      await attachmentRepo.linkMessageAttachment(clonedId, att.id);
+    }
+  }
+
+  const forkedMessages = await listSessionMessages(c, newSessionId, auth.sub);
+  return c.json({
+    session: {
+      id: newSessionId,
+      title: nextTitle,
+      created_at: now,
+      archived_at: null,
+      pinned_at: null,
+      parent_session_id: sourceSession.id,
+      forked_from_message_id: sourceMessages[targetIdx].id,
+      forked_at: now,
+    },
+    messages: forkedMessages,
+  });
+});
+
+app.post("/api/sessions/import", async (c) => {
+  const auth = await requireAuth(c);
+  if (auth instanceof Response) return auth;
+
+  const body = await c.req.json<{
+    title?: string;
+    parent_session_id?: string | null;
+    forked_from_message_id?: string | null;
+    messages?: Array<{
+      role?: "user" | "assistant";
+      content?: string;
+      persona?: ChatPersona | null;
+      model?: string | null;
+      created_at?: number;
+    }>;
+  }>();
+
+  const validMessages = (Array.isArray(body.messages) ? body.messages : []).filter(
+    (m) => (m.role === "user" || m.role === "assistant") && typeof m.content === "string" && m.content.trim().length > 0,
+  );
+  if (validMessages.length === 0) {
+    return c.json({ error: "At least one message is required." }, 400);
+  }
+
+  const db = c.env.D1_DB;
+  const activeWorkspaceId = await getActiveWorkspaceId(db, auth.sub);
+  const sessionRepo = new SessionRepository(db);
+  const messageRepo = new MessageRepository(db);
+  const now = Date.now();
+  const newSessionId = crypto.randomUUID();
+  const firstUser = validMessages.find((m) => m.role === "user")?.content?.trim() || "侧聊对话";
+  const nextTitle = normalizeSessionTitle(body.title ?? firstUser.slice(0, 40)) || "侧聊对话";
+  const parentSessionId = body.parent_session_id?.trim() || null;
+
+  await sessionRepo.createSession(newSessionId, nextTitle, now, activeWorkspaceId, auth.sub, {
+    parentSessionId,
+    forkedFromMessageId: body.forked_from_message_id?.trim() || null,
+    forkedAt: parentSessionId ? now : null,
+  });
+
+  for (let i = 0; i < validMessages.length; i += 1) {
+    const item = validMessages[i];
+    const cleanContent = item.role === "assistant" ? stripThinkingContent(item.content || "") : (item.content || "").trim();
+    await messageRepo.createMessage(
+      crypto.randomUUID(),
+      newSessionId,
+      item.role as "user" | "assistant",
+      cleanContent,
+      item.role === "assistant" ? (item.model ?? null) : null,
+      Number.isFinite(Number(item.created_at)) ? Number(item.created_at) : now + i,
+      item.role === "assistant" ? (item.persona ?? null) : null,
+    );
+  }
+
+  const importedMessages = await listSessionMessages(c, newSessionId, auth.sub);
+  return c.json({
+    session: {
+      id: newSessionId,
+      title: nextTitle,
+      created_at: now,
+      archived_at: null,
+      pinned_at: null,
+      parent_session_id: parentSessionId,
+      forked_from_message_id: body.forked_from_message_id?.trim() || null,
+      forked_at: parentSessionId ? now : null,
+    },
+    messages: importedMessages,
+  });
+});
 
   // ---------------------------------------------------------------------------
   // Admin-only user management. Non-admins can NEVER reach these regardless of

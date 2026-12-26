@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "character": "arona",
+  "state": "nap",
+  "sheet": "arona-nap-strip.png",
+  "size": {
+    "width": 1152,
+    "height": 208
+  },
+  "cell": {
+    "width": 192,
+    "height": 208
+  },
+  "grid": {
+    "columns": 6,
+    "rows": 1
+  },
+  "loop": true,
+  "reducedMotionFrame": 2,
+  "totalDurationMs": 2680,
+  "sourceSha256": "18c9284be703ba1b8d6f4eccf94865d0f597ea907bb173e858192679da665ec1",
+  "frames": [
+    {
+      "rowIndex": 0,
+      "columnIndex": 0,
+      "durationMs": 460
+    },
+    {
+      "rowIndex": 0,
+      "columnIndex": 1,
+      "durationMs": 420
+    },
+    {
+      "rowIndex": 0,
+      "columnIndex": 2,
+      "durationMs": 460
+    },
+    {
+      "rowIndex": 0,
+      "columnIndex": 3,
+      "durationMs": 480
+    },
+    {
+      "rowIndex": 0,
+      "columnIndex": 4,
+      "durationMs": 420
+    },
+    {
+      "rowIndex": 0,
+      "columnIndex": 5,
+      "durationMs": 440
+    }
+  ],
+  "notes": "Arona quietly napping on a school desk (original fan art strip; clickable wakeup into startled)"
+}

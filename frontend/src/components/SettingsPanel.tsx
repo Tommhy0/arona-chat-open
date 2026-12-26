@@ -56,6 +56,7 @@ type ProfileUpdatePayload = {
   ethereal_streaming_style?: "typewriter" | "buffered";
   send_shortcut?: "ctrl_enter" | "enter";
   conversation_library_enabled?: boolean;
+  persona_idle_actions_enabled?: boolean;
 };
 
 type UpstreamModelOption = {
@@ -89,6 +90,7 @@ type SettingsPanelProps = {
   onClose: () => void;
   onSaveProfile: (payload: ProfileUpdatePayload) => Promise<void>;
   onUploadAvatar: (file: File) => Promise<void>;
+  onSelectModel: (model: string) => Promise<void>;
   onSetTitleModel: (model: string) => Promise<void>;
   onSaveChatSettings: (payload: Partial<ChatGenerationSettings>) => Promise<void>;
   onSetLogLevel: (level: LogLevel) => Promise<void>;
@@ -169,7 +171,7 @@ const PROTOCOL_BADGE_LABEL: Record<string, string> = {
 const TAB_SUBTITLES: Record<SettingsTab, string> = {
   profile: "管理个人资料、发送快捷键、时区与工作区",
   appearance: "切换主题配色、消息边框与几何背景动效",
-  model: "配置自动命名模型、推理强度、预算与联网搜索",
+  model: "切换当前对话模型、自动命名模型、推理强度、预算与联网搜索",
   providers: "一键预设主流大模型 API 密钥，测试连通性并拉取模型",
   users: "管理员权限委派、每日限额与全员调用概览",
   usage: "查看当前会话、每日配额、Token 消耗与各模型账单明细",
@@ -207,6 +209,7 @@ export const SettingsPanel = ({
   onClose,
   onSaveProfile,
   onUploadAvatar,
+  onSelectModel,
   onSetTitleModel,
   onSaveChatSettings,
   onSetLogLevel,
@@ -258,8 +261,13 @@ export const SettingsPanel = ({
   // Profile & preferences state
   const [username, setUsername] = useState(profile?.username ?? "");
   const [dynamicBackground, setDynamicBackground] = useState(profile?.dynamic_background ?? true);
+  const [personaIdleActionsEnabled, setPersonaIdleActionsEnabled] = useState(
+    profile?.persona_idle_actions_enabled ?? true,
+  );
   const [sendShortcut, setSendShortcut] = useState<"ctrl_enter" | "enter">(profile?.send_shortcut ?? "ctrl_enter");
   const [conversationLibraryEnabled, setConversationLibraryEnabled] = useState(profile?.conversation_library_enabled ?? true);
+  const [activeModelOption, setActiveModelOption] = useState(selectedModel);
+  const [updatingActiveModel, setUpdatingActiveModel] = useState(false);
   const [titleModelOption, setTitleModelOption] = useState(titleModel);
   const [serviceTier, setServiceTier] = useState<ServiceTier>(chatSettings.service_tier);
   const [reasoningEffort, setReasoningEffort] = useState<ReasoningEffort>(chatSettings.reasoning_effort);
@@ -321,9 +329,20 @@ export const SettingsPanel = ({
   useEffect(() => {
     setUsername(profile?.username ?? "");
     setDynamicBackground(profile?.dynamic_background ?? true);
+    setPersonaIdleActionsEnabled(profile?.persona_idle_actions_enabled ?? true);
     setSendShortcut(profile?.send_shortcut ?? "ctrl_enter");
     setConversationLibraryEnabled(profile?.conversation_library_enabled ?? true);
-  }, [profile?.username, profile?.dynamic_background, profile?.send_shortcut, profile?.conversation_library_enabled]);
+  }, [
+    profile?.username,
+    profile?.dynamic_background,
+    profile?.persona_idle_actions_enabled,
+    profile?.send_shortcut,
+    profile?.conversation_library_enabled,
+  ]);
+
+  useEffect(() => {
+    setActiveModelOption(selectedModel);
+  }, [selectedModel]);
 
   useEffect(() => {
     setTitleModelOption(titleModel);
@@ -980,6 +999,24 @@ export const SettingsPanel = ({
                         />
                       </label>
                     </div>
+
+                    <div className="ba-setting-row">
+                      <div className="ba-setting-row__label">
+                        <strong>常驻角色随机闲置动作</strong>
+                        <small>空闲时随机播放打盹、喝草莓牛奶、静坐发呆、双人互动与粒子瞬移；输入或发送时自动中断，不调用模型。</small>
+                      </div>
+                      <label className="ba-switch">
+                        <input
+                          type="checkbox"
+                          checked={personaIdleActionsEnabled}
+                          onChange={(event) => {
+                            const next = event.target.checked;
+                            setPersonaIdleActionsEnabled(next);
+                            void onSaveProfile({ persona_idle_actions_enabled: next });
+                          }}
+                        />
+                      </label>
+                    </div>
                   </section>
                 </>
               )}
@@ -988,7 +1025,35 @@ export const SettingsPanel = ({
               {activeTab === "model" && (
                 <>
                   <section className="ba-option-group">
-                    <h3 className="ba-option-title">标题与模型说明</h3>
+                    <h3 className="ba-option-title">当前对话模型与标题模型</h3>
+                    <label className="ba-field">
+                      <span>当前对话模型</span>
+                      <select
+                        className="ba-input"
+                        aria-label="当前对话模型"
+                        value={activeModelOption}
+                        disabled={loading || updatingActiveModel || sortedModels.length === 0}
+                        onChange={async (event) => {
+                          const val = event.target.value;
+                          setActiveModelOption(val);
+                          setUpdatingActiveModel(true);
+                          try {
+                            await onSelectModel(val);
+                          } finally {
+                            setUpdatingActiveModel(false);
+                          }
+                        }}
+                      >
+                        {sortedModels.length === 0 ? (
+                          <option value={activeModelOption}>{activeModelOption || "尚未配置模型"}</option>
+                        ) : null}
+                        {sortedModels.map((item) => (
+                          <option key={`active-${item.id}`} value={item.id}>
+                            {item.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
                     <label className="ba-field">
                       <span>自动命名标题模型</span>
                       <select
@@ -1007,9 +1072,18 @@ export const SettingsPanel = ({
                         ))}
                       </select>
                     </label>
-                    <p className="ba-help">
-                      当前对话模型可在主界面顶栏直接切换；如需新增模型，请前往「API 与厂商」页签添加。
-                    </p>
+                    <div className="ba-option-note arona-model-settings-note">
+                      <span>
+                        当前已启用 <strong>{models.length}</strong> 个可用模型。如需添加 API 密钥或拉取更多上游模型，请前往「API 与厂商」页签。
+                      </span>
+                      <button
+                        type="button"
+                        className="ba-button ba-button--secondary ba-button--flat ba-button--sm"
+                        onClick={() => setActiveTab("providers")}
+                      >
+                        管理 API 与厂商
+                      </button>
+                    </div>
                   </section>
 
                   <section className="ba-option-group">

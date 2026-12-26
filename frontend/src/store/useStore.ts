@@ -5,6 +5,8 @@ import type {
   AiProvider,
   AiProviderProtocol,
   AiModel,
+  BtwContextMessage,
+  BtwMessage,
   ProviderTestResult,
   ChatGenerationSettings,
   LogLevel,
@@ -29,6 +31,8 @@ export type {
   AiProvider,
   AiProviderProtocol,
   AiModel,
+  BtwContextMessage,
+  BtwMessage,
   ProviderTestResult,
   ChatGenerationSettings,
   LogLevel,
@@ -83,6 +87,7 @@ type ProfileUpdatePayload = {
   ethereal_streaming_style?: "typewriter" | "buffered";
   send_shortcut?: "ctrl_enter" | "enter";
   conversation_library_enabled?: boolean;
+  persona_idle_actions_enabled?: boolean;
 };
 
 type ChatSettingsUpdatePayload = Partial<ChatGenerationSettings>;
@@ -192,8 +197,34 @@ export interface Store {
   sendMessage: (content: string, attachments?: MessageAttachment[]) => Promise<void>;
   stopStreaming: () => void;
   regenerateLastMessage: () => Promise<void>;
+  editUserMessageAndResend: (userMessageId: string, nextContent: string) => Promise<void>;
+  forkSessionFromMessage: (messageId: string) => Promise<Session | null>;
   reconnectStream: () => Promise<void>;
   waitForStreamCompletion: () => Promise<void>;
+
+  btwOpen: boolean;
+  btwAnchorSessionId: string | null;
+  btwAnchorMessageId: string | null;
+  btwAnchorLabel: string | null;
+  btwAnchorSnapshot: BtwContextMessage[];
+  btwUseAnchorContext: boolean;
+  btwPersona: "arona" | "plana";
+  btwMessages: BtwMessage[];
+  btwStreaming: boolean;
+  btwStreamingContent: string;
+  btwError: string | null;
+  btwDraftBySession: Record<string, string>;
+  openBtw: (anchorMessageId?: string | null) => void;
+  closeBtw: () => void;
+  toggleBtw: () => void;
+  setBtwUseAnchorContext: (useAnchor: boolean) => void;
+  setBtwPersona: (persona: "arona" | "plana") => void;
+  setBtwDraft: (sessionId: string | null, draft: string) => void;
+  sendBtwMessage: (content: string) => Promise<void>;
+  stopBtwStreaming: () => void;
+  retryLastBtwMessage: () => Promise<void>;
+  clearBtwMessages: () => void;
+  promoteBtwToSession: () => Promise<Session | null>;
 
   refreshProfile: () => Promise<void>;
   updateProfile: (payload: ProfileUpdatePayload) => Promise<void>;
@@ -316,6 +347,7 @@ export const PREVIEW_MOCK_PROFILE: UserProfile = {
   ethereal_streaming_style: "buffered",
   send_shortcut: "ctrl_enter",
   conversation_library_enabled: true,
+  persona_idle_actions_enabled: true,
   updated_at: Date.now(),
 };
 
@@ -1097,13 +1129,14 @@ export const consumeChatStream = async (
   initialContent: string = "",
   initialReasoning: string = "",
   retry = true,
-): Promise<{ content: string; reasoning: string; warning: string | null; failure: string | null; userMessageId: string | null; cursor: string }> => {
+): Promise<{ content: string; reasoning: string; warning: string | null; failure: string | null; userMessageId: string | null; assistantMessageId: string | null; cursor: string }> => {
   const normalizedInitialCursor = normalizeCursorSequence(initialCursor);
   let cursor = normalizedInitialCursor.cursor;
   let lastSequence = normalizedInitialCursor.sequence;
   let streamedContent = initialContent;
   let streamedReasoning = initialReasoning;
   let userMessageId: string | null = null;
+  let assistantMessageId: string | null = null;
   let terminal = false;
   let failure: string | null = null;
   let lastPersistedAt = 0;
@@ -1298,6 +1331,13 @@ export const consumeChatStream = async (
           return true;
         }
         if (type === "job_completed") {
+          const completedMsgId =
+            (typeof eventPayload.message_id === "string" && eventPayload.message_id.trim()) ||
+            (typeof eventPayload.assistant_message_id === "string" && eventPayload.assistant_message_id.trim()) ||
+            null;
+          if (completedMsgId) {
+            assistantMessageId = completedMsgId;
+          }
           terminal = true;
           traceClientLog(logLevel, "events.terminal_completed", { session_id: sessionId, job_id: jobId, sequence });
         }
@@ -1318,6 +1358,7 @@ export const consumeChatStream = async (
               warning: "stream stalled",
               failure: null,
               userMessageId,
+              assistantMessageId,
               cursor,
             };
           }
@@ -1355,6 +1396,7 @@ export const consumeChatStream = async (
         warning: "stream stalled",
         failure: null,
         userMessageId,
+        assistantMessageId,
         cursor,
       };
     } finally {
@@ -1375,6 +1417,7 @@ export const consumeChatStream = async (
     warning: null,
     failure,
     userMessageId,
+    assistantMessageId,
     cursor,
   };
 };
@@ -1429,6 +1472,7 @@ export const extractLastThinkingTopic = (text: string): string => {
 
 import { createAuthSlice } from "./slices/authSlice";
 import { createChatSlice } from "./slices/chatSlice";
+import { createBtwSlice } from "./slices/btwSlice";
 import { createWorkspaceSlice } from "./slices/workspaceSlice";
 import { createAdminSlice } from "./slices/adminSlice";
 import { createSettingsSlice } from "./slices/settingsSlice";
@@ -1448,6 +1492,7 @@ export const useStore = create<Store>((set, get, store) => ({
 
   ...createAuthSlice(set, get, store),
   ...createChatSlice(set, get, store),
+  ...createBtwSlice(set, get, store),
   ...createWorkspaceSlice(set, get, store),
   ...createAdminSlice(set, get, store),
   ...createSettingsSlice(set, get, store),

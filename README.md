@@ -18,18 +18,23 @@ All conversations, attachments, library files, usage analytics, and API keys are
   - Zero cloud dependencies: embeds a local loopback multi-protocol LLM engine inside Electron.
   - Offers both a standard Windows Setup installer (`Arona-Chat-*-win-x64-setup.exe`) and a zero-install single-file Portable executable (`Arona-Chat-*-win-x64-portable.exe`).
   - API keys encrypted at rest with Windows DPAPI; local data stored cleanly in `%APPDATA%\Arona Chat\`.
-- **💙 Authentic Arona & Plana Dual Personas + Dynamic Lifecycle Animations**
-  - Switch seamlessly between **Default**, **Arona (阿罗娜)**, and **Plana (普拉娜)** right from the workspace header without relabeling earlier replies (default/legacy messages stay cleanly neutral).
-  - Independent original fan-art sprite atlases & portraits driven purely by real request lifecycle (`idle → waiting/thinking → responding → success → idle`, with independent `cancelled` / `error` feedback and Arona's rare explicit-roleplay / preview-only `angry` strip), supporting `prefers-reduced-motion` and static fallback.
-  - All internal thinking/reasoning text is strictly hidden across closed-source and open-source models while preserving literal `<think>` examples inside Markdown inline/fenced code; Token usage lives cleanly inside **Settings → Usage**.
+- **💙 Persistent Arona & Plana Companion Stage + Interactive Idle Animations**
+  - Switch cleanly between **Arona (阿罗娜)** and **Plana (普拉娜)** right from the top header without relabeling earlier replies (legacy/default messages remain cleanly neutral).
+  - A compact character stage stays gently pinned above the chat area driven by real request lifecycle (`idle → waiting/thinking → responding → success → idle`, with independent `cancelled` / `error` feedback and Arona's rare explicit-roleplay / preview-only `angry` strip).
+  - Weighted autonomous idle behaviors with cooldowns and mutex groups: Arona secretly napping on a school desk (click or press Enter to startle her awake!), Arona sipping strawberry milk, Plana sitting quietly daydreaming, Arona & Plana duo interaction, and BA-style geometric fragment particle teleportation (`△`, `○`, `＋`, diamond). Typing or sending immediately interrupts leisure animations; supports `prefers-reduced-motion`, Settings toggle, and zero background CPU when hidden.
+  - All internal thinking/reasoning text is strictly hidden across closed-source and open-source models while preserving literal `<think>` examples inside Markdown inline/fenced code; Token usage and active model selection live cleanly inside **Settings**.
+- **🌿 Chat-First Productivity Features (Fork, BTW Side Chat, Inline Edit & Search)**
+  - **Fork (分支对话)**: Branch from any message copying only the prefix context and attachments into a new independent conversation while keeping the original session completely untouched, complete with origin banner and one-click return.
+  - **BTW Side Chat (侧边聊天)**: Toggle an isolated side chat (docked right on desktop, overlay drawer on narrow screens) that inherits a frozen read-only anchor snapshot, supports independent streaming/stop/retry/drafts, never pollutes the main thread, and lets you quote replies back or promote the side chat into a standalone conversation.
+  - **Core Chat Polish**: Inline user message edit & resend, in-conversation keyword search, version switching on regenerated replies, CJK IME composition guard, draft recovery on failed send, mid-stream Stop/Cancel, 1-click code/message copy, `Ctrl + K` new chat, and local image/PDF/text attachments.
 - **🔑 15 Mainstream LLM Presets & Full Multi-Protocol Engine**
   - Built-in one-click presets with **Live Connection Test** and **Upstream Model Fetch**:
     - **Cloud APIs**: OpenRouter, OpenAI (Chat & Responses API), Anthropic Claude (native `x-api-key`), Google Gemini (native `x-goog-api-key`), DeepSeek (V3 / R1), Alibaba DashScope (Qwen), Zhipu GLM, Moonshot (Kimi), Volcengine Ark (Doubao), SiliconFlow, xAI (Grok), Groq, Azure OpenAI, plus any custom relay.
     - **Local Models**: Direct keyless connection to **Ollama** (`127.0.0.1:11434/v1`) and **LM Studio** (`127.0.0.1:1234/v1`).
   - Automatic `/v1` endpoint normalization, accidental `Bearer ` prefix stripping, and provider-safe parameter filtering (no cross-provider HTTP 400 errors).
 - **🎨 Rebuilt UI with BA Style Next v4.7**
-  - Default animated geometric sky grid (static text, pause toggle, full `prefers-reduced-motion` support), unique `nulla2011/bluearchive-logo` brand mark, standalone top-right `.ba-quick` tool plate, 30° slanted starter cards, half-raised bottom dock with original layered icons, native `<dialog>` top-layer modals, and unmodified upstream `ba-click-fx` click feedback.
-  - Full usability upgrades: CJK IME composition guard, draft recovery on failed send, mid-stream Stop/Cancel, 1-click code & message copy, sidebar session search, `Ctrl + K` new chat shortcut, and local image/PDF/text attachment support.
+  - Full-width bottom action dock flush with window edges featuring raised original layered BA icons (`会话`, `新对话`, `侧聊`, `资料库`, `附件`) and a live local `HH:mm` clock on the far right, paired with an independent floating frosted-glass left sidebar that never intersects the dock.
+  - Default animated geometric sky grid (static text, pause toggle, full `prefers-reduced-motion` support), unique `nulla2011/bluearchive-logo` brand mark, standalone top-right `.ba-quick` tool plate, 30° slanted starter cards, fixed-rail native `<dialog>` Settings modal, and unmodified upstream `ba-click-fx` click feedback.
 
 ---
 

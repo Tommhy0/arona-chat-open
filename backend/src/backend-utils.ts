@@ -77,7 +77,7 @@ export const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
 export const DEFAULT_MODEL = "google/gemini-3-flash-preview";
 export const DEFAULT_PASSKEY_RP_NAME = "Arona Chat";
 export const MAX_SESSION_TITLE_LENGTH = 60;
-export const LATEST_SCHEMA_VERSION = 28;
+export const LATEST_SCHEMA_VERSION = 29;
 export const EMPTY_MODEL_TEXT_FALLBACK = " ";
 export const API_FILES_PREFIX_RE = /^\/api\/files\/+/;
 export const AUTHENTICATED_FILE_PROXY_PATH_RE = /\/api\/files\/(?!public(?:\?|$))/;
@@ -260,6 +260,7 @@ export type ProfileRow = {
   ethereal_streaming_style: string | null;
   send_shortcut: string | null;
   conversation_library_enabled: number;
+  persona_idle_actions_enabled?: number | null;
   updated_at: number;
   total_requests: number;
   total_prompt_tokens: number;
@@ -1211,6 +1212,16 @@ export const ensureDatabaseReady = async (db: D1Database): Promise<void> => {
       if (currentVersion < 28) {
         await addColumnIfMissing(db, "ai_providers", "protocol", "TEXT NOT NULL DEFAULT 'auto'");
         currentVersion = 28;
+        await db.prepare("UPDATE schema_meta SET version = ?, updated_at = ? WHERE id = 1")
+          .bind(currentVersion, Date.now()).run();
+      }
+
+      if (currentVersion < 29) {
+        await addColumnIfMissing(db, "sessions", "parent_session_id", "TEXT");
+        await addColumnIfMissing(db, "sessions", "forked_from_message_id", "TEXT");
+        await addColumnIfMissing(db, "sessions", "forked_at", "INTEGER");
+        await addColumnIfMissing(db, "profiles", "persona_idle_actions_enabled", "INTEGER NOT NULL DEFAULT 1");
+        currentVersion = 29;
         await db.prepare("UPDATE schema_meta SET version = ?, updated_at = ? WHERE id = 1")
           .bind(currentVersion, Date.now()).run();
       }
@@ -2313,7 +2324,7 @@ export const readProfile = async (c: AppContext, userId: string, isAdmin: boolea
   await ensureProfile(db, userId, isAdmin);
   const row = await db
     .prepare(
-      "SELECT username, avatar_key, avatar_url_cache, avatar_url_cache_expires_at, dynamic_background, theme, arona_bubble_style, ethereal_streaming_style, send_shortcut, conversation_library_enabled, updated_at, total_requests, total_prompt_tokens, total_completion_tokens, total_tokens, total_cost_usd, usage_by_model_json FROM profiles WHERE user_id = ?",
+      "SELECT username, avatar_key, avatar_url_cache, avatar_url_cache_expires_at, dynamic_background, theme, arona_bubble_style, ethereal_streaming_style, send_shortcut, conversation_library_enabled, persona_idle_actions_enabled, updated_at, total_requests, total_prompt_tokens, total_completion_tokens, total_tokens, total_cost_usd, usage_by_model_json FROM profiles WHERE user_id = ?",
     )
     .bind(userId)
     .first<ProfileRow>();
@@ -2379,6 +2390,7 @@ export const readProfile = async (c: AppContext, userId: string, isAdmin: boolea
     ethereal_streaming_style: finalStreamingStyle as any,
     send_shortcut: normalizeSendShortcut(row.send_shortcut),
     conversation_library_enabled: Number(row.conversation_library_enabled ?? 1) === 1,
+    persona_idle_actions_enabled: Number(row.persona_idle_actions_enabled ?? 1) === 1,
     updated_at: Number(row.updated_at),
     total_requests: Number(row.total_requests ?? 0),
     total_prompt_tokens: Number(row.total_prompt_tokens ?? 0),
