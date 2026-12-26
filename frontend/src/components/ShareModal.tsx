@@ -140,6 +140,7 @@ export function ShareModal({
             type="button"
             className="ba-ghost-btn flex items-center justify-center !p-1.5 rounded-lg text-[var(--arona-text-s)] hover:bg-[var(--arona-border-soft)]"
             onClick={onClose}
+            aria-label="Close share dialog"
           >
             <X size={18} />
           </button>

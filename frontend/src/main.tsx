@@ -3,9 +3,12 @@ import { createRoot } from 'react-dom/client'
 import { ClerkProvider } from '@clerk/clerk-react'
 import 'katex/dist/katex.min.css'
 import './index.css'
+import './next.css'
 import App from './App.tsx'
 import { SharedChatView } from './components/SharedChatView.tsx'
 import { CLERK_PUBLISHABLE_KEY, PREVIEW_PASSWORD } from './config'
+
+document.body.classList.add('next-ui')
 
 const shareMatch = /^\/share\/([^/]+)$/.exec(window.location.pathname.replace(/\/+$/, ""));
 const shareToken = shareMatch ? decodeURIComponent(shareMatch[1]).trim() : null;

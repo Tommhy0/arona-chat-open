@@ -12,6 +12,19 @@ Built as a monorepo, AronaChat integrates frontend, backend, and infrastructure 
 
 While currently serving personal use and demo testers, AronaChat’s architecture is designed to support future growth into a larger-scale production service with minimal architectural changes.
 
+## What's new in this fork
+
+- **BA Next frontend:** unified chat workspace, model switcher, session archive, persistent composer, fixed settings navigation, geometric decoration and reduced-motion support. [Design and testing guide](docs/BA_NEXT_FRONTEND.md).
+- **Dynamic Arona persona:** expanded identity, emotional transitions, multilingual behavior and task boundaries. [Persona guide](docs/ARONA_PERSONA.md).
+- **Persona Lab:** 12 synthetic multi-turn scenarios, multiple models, paired legacy/new prompts, blinded judging and an interactive HTML report. [Evaluation instructions](tools/persona-eval/README.md).
+
+```bash
+node tools/persona-eval/run.mjs --mock --out tmp/persona-demo
+node --test tools/persona-eval/evaluate.test.mjs
+```
+
+Open `tmp/persona-demo/report.html` for an offline demonstration. Fixture scores are not real model measurements; actual evaluation requires explicitly configured models and `--live`.
+
 ## 🧠 System Architecture
 
 ```mermaid
@@ -34,7 +47,7 @@ graph TD
 - 📡 **Stateful SSE streaming** with Durable Objects
 - 🧷 **Resilient connection layer** (auto recovery on disconnect)
 
-## 🖼️ Screenshots
+## 🖼️ Historical upstream screenshots
 
 > Arona Chat Interface | Ethereal Light Theme
 
@@ -60,8 +73,7 @@ npm run dev
 
 ## 📁 Repository Status
 
-This is a **public mirror** of the Arona Chat project.
-Development occurs in a private upstream repository; this mirror is updated periodically with stable versions.
+This is an independently developed public fork of [zhaozhuoran/arona-chat-open](https://github.com/zhaozhuoran/arona-chat-open), retaining the upstream license and backend architecture. This fork does not provide a newly deployed online demo.
 
 ## 🤝 Contributions
 

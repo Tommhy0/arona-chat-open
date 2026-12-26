@@ -186,3 +186,23 @@ export interface AiModel {
   updated_at: number;
   provider_name?: string;
 }
+
+
+// Share API responses from routes-account.ts. Public viewer never receives user_id or token.
+export interface ChatShare {
+  token: string;
+  session_id: string;
+  user_id: string;
+  allow_attachments: boolean;
+  theme: string;
+  expires_at: number | null;
+  created_at: number;
+  updated_at: number;
+}
+export interface SharedChatData {
+  title: string;
+  messages: Message[];
+  allow_attachments: boolean;
+  theme: string;
+  created_at: number;
+}

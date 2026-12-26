@@ -3,10 +3,21 @@
 # 🌸 Arona Chat
 
 ![License](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)
-![Status](https://img.shields.io/badge/Status-Public--Mirror-orange.svg)
-[![Demo](https://img.shields.io/badge/Demo-Live%20Preview-green.svg)](https://arona-chat-open.pages.dev/login?password=preview&autologin=1)
 
 Arona Chat 是一个高性能 AI 聊天界面，灵感来自 _Blue Archive_ 中的 “Shittim Chest” UI。项目依托 Cloudflare 无服务器生态（Workers、D1、R2、Durable Objects），提供低成本且具备状态保持能力的聊天体验。
+
+## 本分支的新增功能
+
+- **BA Next 前端**：统一聊天工作区、模型切换、会话归档、持久输入区、固定设置侧栏、几何装饰及低动效模式。参见[前端设计与测试](docs/BA_NEXT_FRONTEND.md)。
+- **动态阿罗娜人设**：细化角色身份、情绪转换、语言及任务边界。参见[人设说明](docs/ARONA_PERSONA.md)。
+- **Persona Lab**：12 种合成多轮场景、多模型、新旧提示词配对、匿名评审与 HTML 报告。参见[评测工具使用说明](tools/persona-eval/README.md)。
+
+```bash
+node tools/persona-eval/run.mjs --mock --out tmp/persona-demo
+node --test tools/persona-eval/evaluate.test.mjs
+```
+
+打开 `tmp/persona-demo/report.html` 查看离线演示。模拟分数不代表实际模型表现；真实评测须显式配置模型并使用 `--live`。
 
 ## 🧠 系统架构
 
@@ -30,13 +41,12 @@ graph TD
 - 📡 **有状态 SSE 流式输出**（Durable Objects 支持）
 - 🧷 **高可靠连接层**（断线自动恢复）
 
-## 🖼️ 截图展示
+## 🖼️ 上游历史截图
 
-![Arona Chat 界面](assests/screenshots/screenshot-1.png)
+![Arona Chat Ethereal Light 主题](assets/screenshots/screenshot-1.png)
 
-![Arona Chat 成本统计](assests/screenshots/screenshot-2.png)
+![Arona Chat Blue Archive 主题](assets/screenshots/screenshot-2.png)
 
-![Arona Chat 附件管理](assests/screenshots/screenshot-3.png)
 
 ## 🚀 快速开始
 
@@ -60,8 +70,7 @@ npm run dev
 
 ## 📁 仓库状态
 
-这是 Arona Chat 项目的 **公开镜像仓库**。
-实际开发发生在私有上游仓库中，本镜像会定期同步稳定版本。
+这是 [zhaozhuoran/arona-chat-open](https://github.com/zhaozhuoran/arona-chat-open) 的独立公开 fork，保留上游授权与原有后端架构。此 fork 未部署新的在线演示。
 
 ## 🤝 贡献方式
 
