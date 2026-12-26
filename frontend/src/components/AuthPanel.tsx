@@ -14,7 +14,7 @@ type ClerkMode = "signin" | "signup";
 
 const clerkAppearance = {
   variables: {
-    colorPrimary: "#FF43C8",
+    colorPrimary: "#72DAFF",
     colorText: "#0F172A",
     colorBackground: "transparent",
   },
@@ -87,8 +87,8 @@ export const AuthPanel = ({ loading, previewAvailable, onPasswordLogin }: AuthPa
                   padding: "0.5rem",
                   borderRadius: "8px",
                   border: "1px solid var(--arona-border-soft)",
-                  background: clerkMode === "signin" ? "#FF43C8" : "transparent",
-                  color: clerkMode === "signin" ? "#fff" : "#475569",
+                  background: clerkMode === "signin" ? "#72DAFF" : "transparent",
+                  color: "#2D4664",
                   fontWeight: 600,
                   cursor: "pointer",
                 }}
@@ -104,8 +104,8 @@ export const AuthPanel = ({ loading, previewAvailable, onPasswordLogin }: AuthPa
                   padding: "0.5rem",
                   borderRadius: "8px",
                   border: "1px solid var(--arona-border-soft)",
-                  background: clerkMode === "signup" ? "#FF43C8" : "transparent",
-                  color: clerkMode === "signup" ? "#fff" : "#475569",
+                  background: clerkMode === "signup" ? "#72DAFF" : "transparent",
+                  color: "#2D4664",
                   fontWeight: 600,
                   cursor: "pointer",
                 }}

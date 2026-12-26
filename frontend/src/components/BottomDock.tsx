@@ -71,22 +71,22 @@ export const BottomDock = ({
 
   return (
     <footer className="ba-dock">
-      <div className="ba-dock-actions">
+      <div className="ba-dock-actions" role="group" aria-label="Conversation tools" data-ba-dock="actions">
         <button type="button" onClick={onToggleSidebar}>
-          <PanelLeft size={18} />
-          <span>Chats</span>
+          <span className="next-dock-icon"><PanelLeft size={20} aria-hidden="true"/></span>
+          <span className="next-dock-label">Chats</span>
         </button>
         <button type="button" onClick={onNewSession}>
-          <MessageSquarePlus size={18} />
-          <span>New</span>
+          <span className="next-dock-icon"><MessageSquarePlus size={20} aria-hidden="true"/></span>
+          <span className="next-dock-label">New</span>
         </button>
         <button type="button" onClick={onToggleSettings}>
-          <Settings size={18} />
-          <span>Settings</span>
+          <span className="next-dock-icon"><Settings size={20} aria-hidden="true"/></span>
+          <span className="next-dock-label">Settings</span>
         </button>
         <button type="button" onClick={onLogout}>
-          <LogOut size={18} />
-          <span>Logout</span>
+          <span className="next-dock-icon"><LogOut size={20} aria-hidden="true"/></span>
+          <span className="next-dock-label">Logout</span>
         </button>
       </div>
 

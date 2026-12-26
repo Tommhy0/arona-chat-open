@@ -150,6 +150,14 @@ export const SettingsPanel = ({
   onLogout,
 }: SettingsPanelProps) => {
   const [activeTab, setActiveTab] = useState<SettingsTab>("profile");
+  const [narrowTabs, setNarrowTabs] = useState(() => window.matchMedia("(max-width: 520px)").matches);
+  useEffect(() => {
+    const query = window.matchMedia("(max-width: 520px)");
+    const change = () => setNarrowTabs(query.matches);
+    query.addEventListener("change", change);
+    return () => query.removeEventListener("change", change);
+  }, []);
+
 
   const [username, setUsername] = useState(profile?.username ?? "");
   const [dynamicBackground, setDynamicBackground] = useState(profile?.dynamic_background ?? true);
@@ -306,13 +314,29 @@ export const SettingsPanel = ({
           </button>
         </header>
 
-        <nav className="ba-settings-tabs" aria-label="Settings categories" role="tablist">
+        <div className="next-settings-layout">
+        <nav className="ba-settings-tabs" aria-label="Settings categories" role="tablist" aria-orientation={narrowTabs ? "horizontal" : "vertical"}
+          onKeyDown={(event) => {
+            const narrow = narrowTabs;
+            const previous = narrow ? "ArrowLeft" : "ArrowUp";
+            const next = narrow ? "ArrowRight" : "ArrowDown";
+            if (![previous, next, "Home", "End"].includes(event.key)) return;
+            event.preventDefault();
+            const index = TABS.findIndex(tab => tab.id === activeTab);
+            const target = event.key === "Home" ? 0 : event.key === "End" ? TABS.length - 1 : (index + (event.key === previous ? -1 : 1) + TABS.length) % TABS.length;
+            setActiveTab(TABS[target].id);
+            const button = event.currentTarget.querySelector<HTMLButtonElement>('[id="next-settings-' + TABS[target].id + '"]');
+            button?.focus(); button?.scrollIntoView({block:"nearest", inline:"nearest"});
+          }}>
           {TABS.map((tab) => (
             <button
               key={tab.id}
               type="button"
               role="tab"
               aria-selected={activeTab === tab.id}
+              id={`next-settings-${tab.id}`}
+              aria-controls="next-settings-panel"
+              tabIndex={activeTab === tab.id ? 0 : -1}
               className={`ba-settings-tab${activeTab === tab.id ? " is-active" : ""}`}
               onClick={() => setActiveTab(tab.id)}
             >
@@ -320,9 +344,9 @@ export const SettingsPanel = ({
               {tab.label}
             </button>
           ))}
+          <span className="next-settings-motifs" aria-hidden="true">△ × ＋ ○</span>
         </nav>
-
-        <div className="ba-settings-content">
+        <div className="ba-settings-content" id="next-settings-panel" role="tabpanel" aria-labelledby={`next-settings-${activeTab}`} tabIndex={0}>
 
           {activeTab === "appearance" && (
             <article className="ba-settings-card">
@@ -340,13 +364,13 @@ export const SettingsPanel = ({
                       className={`theme-preview-card standard rounded-xl p-3 bg-[#edf5ff] cursor-pointer text-center transition-all duration-200 border-2 w-full ${profile?.theme === "standard" ? "border-[var(--ba-primary)] is-active" : "border-transparent"}`}
                       onClick={() => void onSaveProfile({ theme: "standard" })}
                     >
-                      <div className="theme-preview-visual h-20 bg-[url('/ba/shitim/Event_Main_Stage_Bg.png')] bg-center bg-cover rounded-md mb-2 flex flex-col justify-end p-1 relative overflow-hidden">
+                      <div className="theme-preview-visual next-theme-geometric h-20 rounded-md mb-2 flex flex-col justify-end p-1 relative overflow-hidden">
                         <div className="absolute inset-0 bg-white/20" />
                         <div className="relative h-3 bg-white/80 rounded-sm mb-1" />
                         <div className="relative w-3/5 h-3 bg-[#8edfff] rounded-sm self-end" />
                       </div>
-                      <span className="text-[0.85rem] font-bold text-[var(--ba-text)]">Blue Archive</span>
-                      <p className="text-[0.7rem] text-[var(--ba-muted)] mt-0.5">Standard Theme</p>
+                      <span className="text-[0.85rem] font-bold text-[var(--ba-text)]">BA Next Classic</span>
+                      <p className="text-[0.7rem] text-[var(--ba-muted)] mt-0.5">Classic chat bubbles</p>
                     </button>
                   </div>
                   <div className="theme-ethereal-light">
@@ -360,7 +384,7 @@ export const SettingsPanel = ({
                         <div className="w-[70%] h-3 bg-white border border-[var(--arona-border-soft)] rounded-full self-center shadow-[0_2px_4px_rgba(0,0,0,0.05)]" />
                       </div>
                       <span className="text-[0.85rem] font-bold text-[var(--arona-text-p)]">Ethereal Light</span>
-                      <p className="text-[0.7rem] text-[var(--arona-text-t)] mt-0.5">Modern & Minimal</p>
+                      <p className="text-[0.7rem] text-[var(--arona-text-t)] mt-0.5">BA Next · Clean messages</p>
                     </button>
                   </div>
                   <div className="theme-ethereal-dark">
@@ -374,7 +398,7 @@ export const SettingsPanel = ({
                         <div className="w-[70%] h-3 bg-[var(--arona-surface)] border border-[var(--arona-border-soft)] rounded-full self-center shadow-[0_2px_4px_rgba(0,0,0,0.3)]" />
                       </div>
                       <span className="text-[0.85rem] font-bold text-[var(--arona-text-p)]">Ethereal Dark</span>
-                      <p className="text-[0.7rem] text-[var(--arona-text-s)] mt-0.5">Atmospheric Night</p>
+                      <p className="text-[0.7rem] text-[var(--arona-text-s)] mt-0.5">BA Next · Night palette</p>
                     </button>
                   </div>
                 </div>
@@ -421,7 +445,7 @@ export const SettingsPanel = ({
                 <span>Dynamic background effects</span>
               </label>
               <small className="block text-[var(--arona-text-s)] text-[0.75rem] -mt-1 mb-4">
-                Enables animated background gradients and grid patterns.
+                Animates the two geometric light layers. Grid and text remain stable.
               </small>
             </article>
           )}
@@ -1588,6 +1612,8 @@ export const SettingsPanel = ({
 
         </div>
 
+        </div>
+
         {/* Edit Provider Modal Overlay - Rendered at panel level to prevent stacking context clipping */}
         {editingProviderId && (
           <div
@@ -1697,8 +1723,8 @@ export const SettingsPanel = ({
         )}
 
         <footer className="ba-settings-footer">
-          <span>Frontend: {buildHash} · {buildTime}</span>
-          <span>Backend: {backendBuildHash?.trim() || "unknown"} · {formatBuildTime(backendBuildTime?.trim() || "")}</span>
+          <div className="next-settings-build"><span>Frontend: {buildHash} · {buildTime}</span><span>Backend: {backendBuildHash?.trim() || "unknown"} · {formatBuildTime(backendBuildTime?.trim() || "")}</span></div>
+          <button type="button" className="ba-settings-action next-confirm" onClick={onClose}>Done</button>
         </footer>
       </section>
     </div>

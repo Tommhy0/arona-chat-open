@@ -1041,32 +1041,14 @@ export const ChatSession = ({ onScrollYChange }: ChatSessionProps) => {
         <div className="ba-chatlog-content">
       {visibleMessages.length === 0 && !loadingMessages && (
         <div className="ba-chatlog-empty">
-          {isEthereal && (
-            <span className="ba-empty-orb" aria-hidden="true">
-              <svg viewBox="0 0 40 40">
-                <defs>
-                  <filter id="ethereal-blob-empty">
-                    <feTurbulence type="fractalNoise" baseFrequency="0.02" numOctaves="2" seed="5">
-                      <animate attributeName="baseFrequency" dur="16s" values="0.02;0.03;0.02" repeatCount="indefinite" />
-                    </feTurbulence>
-                    <feDisplacementMap in="SourceGraphic" scale="6" />
-                  </filter>
-                  <radialGradient id="ethereal-glow-empty">
-                    <stop offset="0%" stopColor="var(--arona-orb-start)" />
-                    <stop offset="100%" stopColor="var(--arona-orb-end)" />
-                  </radialGradient>
-                </defs>
-                <path
-                  transform="translate(0, 4)"
-                  filter="url(#ethereal-blob-empty)"
-                  fill="url(#ethereal-glow-empty)"
-                  d="M20 4c8 0 16 4 16 12s-6 12-14 12-16-4-16-12 6-12 14-12z"
-                />
-              </svg>
-            </span>
-          )}
+          <div className="next-welcome-mark" aria-hidden="true">
+            <span className="next-orbit orbit-one" />
+            <span className="next-orbit orbit-two" />
+            <svg viewBox="0 0 120 120"><path d="M60 18 102 86H18Z" fill="none" stroke="currentColor" strokeWidth="2.5"/><path d="M60 30 90 80H30Z" fill="#72DAFF" fillOpacity=".28"/><circle cx="60" cy="60" r="12" fill="#fff" stroke="currentColor" strokeWidth="2"/><path d="M60 9v9M60 102v9M9 60h9M102 60h9" stroke="currentColor" strokeWidth="2"/></svg>
+          </div>
+          <span className="next-welcome-kicker">SCHALE TERMINAL / READY</span>
           <p className="ba-chatlog-empty-title">{`${profile?.username?.trim() || "Sensei"}, welcome back.`}</p>
-          <p className="ba-chatlog-empty-subtitle">Start a new conversation or pick one from the sidebar.</p>
+          <p className="ba-chatlog-empty-subtitle">A new day, a new conversation. Start a chat or revisit the archive.</p>
         </div>
       )}
 

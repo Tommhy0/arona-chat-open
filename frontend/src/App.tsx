@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, lazy, Suspense } from "react";
 import { useShallow } from "zustand/react/shallow";
 import type { FormEvent, UIEvent } from "react";
-import type { CSSProperties } from "react";
-import { FolderOpen, Menu, MessageSquarePlus, MoreHorizontal, Pin, Settings2, X } from "lucide-react";
+import { FolderOpen, MessageSquarePlus, MoreHorizontal, Pin, Settings2, X } from "lucide-react";
 import { BootLoader } from "./components/BootLoader";
+import { NextHeader, NextStage, NextEntryCurtain, NextInteractionLayer } from "./components/NextShell";
 import { ToastStack } from "./components/ToastStack";
 
 const BottomDock = lazy(() => import("./components/BottomDock").then(m => ({ default: m.BottomDock })));
@@ -21,15 +21,9 @@ import { useStore } from "./store/useStore";
 import { isPreviewAvailable, IS_CLERK_AVAILABLE, PREVIEW_PASSWORD } from "./config";
 
 type TransitionState = "idle" | "curtain";
-type MainStyle = CSSProperties & {
-  "--ba-topbar-collapse": number;
-};
 type ChatRoute = { kind: "new" } | { kind: "session"; sessionId: string };
-const formatTopbarCurrency = (value: number): string =>
-  `$${Number(value || 0).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 6 })}`;
 const formatBottomCurrency = (value: number): string =>
   `$${Number(value || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const TOPBAR_INTERACTION_HIDE_THRESHOLD = 0.98;
 const CHAT_NEW_PATH = "/chat/new";
 const SESSION_LIST_ITEM_HEIGHT = 42;
 const SESSION_LIST_ITEM_GAP = 8;
@@ -62,9 +56,6 @@ function App() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(() => window.matchMedia("(min-width: 1080px)").matches);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [sessionInfoOpen, setSessionInfoOpen] = useState(false);
-  const [topbarVisible, setTopbarVisible] = useState(true);
-  const lastScrollY = useRef(0);
   const [attachmentLibraryOpen, setAttachmentLibraryOpen] = useState(false);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [shareModalTarget, setShareModalTarget] = useState<{ id: string; title: string } | null>(null);
@@ -72,7 +63,6 @@ function App() {
   const [renameSessionTarget, setRenameSessionTarget] = useState<{ id: string; title: string } | null>(null);
   const [renameTitleInput, setRenameTitleInput] = useState("");
   const [transitionState, setTransitionState] = useState<TransitionState>("idle");
-  const [chatScrollY, setChatScrollY] = useState(0);
   const [sessionListMetrics, setSessionListMetrics] = useState({ height: 0, scrollTop: 0 });
   const sessionListRef = useRef<HTMLDivElement | null>(null);
   const sessionListScrollTopRef = useRef(0);
@@ -82,7 +72,6 @@ function App() {
   const usageUpdateTimerRef = useRef<number | null>(null);
   const lastUsageUpdateAtRef = useRef(0);
   const routeSyncReadyRef = useRef(false);
-  const modelSelectorRef = useRef<HTMLDivElement>(null);
 
   const clerk = IS_CLERK_AVAILABLE ? useAuth() : null;
   const getToken = clerk?.getToken;
@@ -518,16 +507,12 @@ function App() {
       return;
     }
     hasPlayedEntryAnimation.current = true;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     setTransitionState("curtain");
-    const resetTimer = window.setTimeout(() => setTransitionState("idle"), 1200);
+    const resetTimer = window.setTimeout(() => setTransitionState("idle"), 820);
     transitionTimers.current.push(resetTimer);
   }, [bootComplete, authenticated]);
 
-  const displayedModelId = useMemo(() => {
-    const matched = models.find((m) => m.id === selectedModel);
-    return matched?.model_id || selectedModel;
-  }, [models, selectedModel]);
-  const [displayedModel, setDisplayedModel] = useState(displayedModelId);
   const [displayedSessionUsage, setDisplayedSessionUsage] = useState(sessionUsage);
 
   useEffect(
@@ -541,7 +526,6 @@ function App() {
 
   useEffect(() => {
     const applyUpdate = () => {
-      setDisplayedModel(displayedModelId);
       setDisplayedSessionUsage(sessionUsage);
       lastUsageUpdateAtRef.current = Date.now();
       usageUpdateTimerRef.current = null;
@@ -564,100 +548,17 @@ function App() {
       window.clearTimeout(usageUpdateTimerRef.current);
     }
     usageUpdateTimerRef.current = window.setTimeout(applyUpdate, minInterval - elapsed);
-  }, [displayedModelId, sessionUsage]);
+  }, [sessionUsage]);
 
   const visibleMessageCount = messages.filter((item) => item.role !== "system").length;
   const hasConversationStarted = visibleMessageCount > 0 || sendingMessage || streamingMessage.length > 0;
 
   useEffect(() => {
-    setChatScrollY(0);
-  }, [sessionId]);
-
-  useEffect(() => {
     document.body.classList.remove("theme-standard", "theme-ethereal-light", "theme-ethereal-dark");
-    document.body.classList.add(`theme-${theme}`);
+    document.body.classList.add(`theme-${theme}`, "next-ui");
   }, [theme]);
 
-  const isEthereal = theme?.startsWith("ethereal-");
-
-  const fadeStart = 40;
-  const fadeEnd = 80;
-  const fadeRange = fadeEnd - fadeStart;
-  const clamp01 = (value: number): number => Math.min(1, Math.max(0, value));
-  const topbarCollapse = hasConversationStarted ? clamp01(chatScrollY / fadeEnd) : 0;
-  const topbarHidden = topbarCollapse >= TOPBAR_INTERACTION_HIDE_THRESHOLD;
-  const mainStyle: MainStyle = {
-    "--ba-topbar-collapse": isEthereal ? 0 : topbarCollapse,
-  };
-  const topbarStyle = {
-    pointerEvents: (!isEthereal && topbarHidden) ? "none" : "auto",
-    visibility: (!isEthereal && topbarHidden) ? "hidden" : "visible",
-  } as CSSProperties;
-
-  const topbarTimerRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    if (!isEthereal) {
-      if (topbarTimerRef.current !== null) {
-        window.clearTimeout(topbarTimerRef.current);
-        topbarTimerRef.current = null;
-      }
-      return;
-    }
-
-    if (topbarTimerRef.current !== null) {
-      window.clearTimeout(topbarTimerRef.current);
-      topbarTimerRef.current = null;
-    }
-
-    if (chatScrollY <= 20) {
-      setTopbarVisible(true);
-    } else if (chatScrollY < lastScrollY.current - 10) {
-      setTopbarVisible(true);
-    } else if (chatScrollY > lastScrollY.current) {
-      // Scrolling down: hide instantly, but auto-reveal 1000ms after scrolling stops
-      setTopbarVisible(false);
-      topbarTimerRef.current = window.setTimeout(() => {
-        setTopbarVisible(true);
-        topbarTimerRef.current = null;
-      }, 1000);
-    } else {
-      // Just in case we are scrolling down but not exceeding the threshold yet, setup the same debounce
-      topbarTimerRef.current = window.setTimeout(() => {
-        setTopbarVisible(true);
-        topbarTimerRef.current = null;
-      }, 1000);
-    }
-
-    lastScrollY.current = chatScrollY;
-
-    return () => {
-      if (topbarTimerRef.current !== null) {
-        window.clearTimeout(topbarTimerRef.current);
-        topbarTimerRef.current = null;
-      }
-    };
-  }, [chatScrollY, theme]);
-
-  useEffect(() => {
-    if (!sessionInfoOpen) return;
-
-    const handleClickOutside = (event: MouseEvent) => {
-      if (modelSelectorRef.current && !modelSelectorRef.current.contains(event.target as Node)) {
-        setSessionInfoOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => {
-      document.removeEventListener("mousedown", handleClickOutside);
-    };
-  }, [sessionInfoOpen]);
-
-  const topInfoOpacity = hasConversationStarted ? clamp01((fadeEnd - chatScrollY) / fadeRange) : 0;
-  const bottomInfoOpacity = hasConversationStarted ? clamp01((chatScrollY - fadeEnd) / fadeRange) : 0;
-
   const tokenCount = Math.max(0, Number(displayedSessionUsage.total_tokens || 0));
-  const topCostText = formatTopbarCurrency(displayedSessionUsage.total_cost_usd);
   const bottomCostText = formatBottomCurrency(displayedSessionUsage.total_cost_usd);
   const bottomUsageSimpleText = `TOKENS ${tokenCount}`;
   const bottomUsageDetailText = `TOKENS ${tokenCount} · ${bottomCostText}`;
@@ -707,9 +608,8 @@ function App() {
   if (!bootComplete || !authReady) {
     if (loadError) {
       return (
-        <div className="ba-app is-static-bg">
-          <div className="ba-stage-bg" />
-          <div className="ba-stage-overlay" />
+        <div className="ba-app next-app is-static-bg">
+          <NextStage />
           <div className="ba-auth-screen z-[50]" style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", width: "100%", height: "100%" }}>
             <div className="ba-auth-card" style={{ maxWidth: "450px", padding: "2rem", display: "flex", flexDirection: "column", alignItems: "center", textAlign: "center" }}>
               <img src="/ba/arona-logo.jpg" alt="Arona" className="ba-auth-avatar" style={{ marginBottom: "1.5rem" }} />
@@ -747,9 +647,8 @@ function App() {
     }
 
     return (
-      <div className="ba-app is-static-bg">
-        <div className="ba-stage-bg" />
-        <div className="ba-stage-overlay" />
+      <div className="ba-app next-app is-static-bg">
+        <NextStage />
         <BootLoader onComplete={handleBootComplete} />
       </div>
     );
@@ -757,9 +656,8 @@ function App() {
 
   if (accessDenied) {
     return (
-      <div className="ba-app is-static-bg">
-        <div className="ba-stage-bg" />
-        <div className="ba-stage-overlay" />
+      <div className="ba-app next-app is-static-bg">
+        <NextStage />
         <div className="ba-auth-screen">
           <div className="ba-auth-card">
             <img src="/ba/arona-logo.jpg" alt="Arona" className="ba-auth-avatar" />
@@ -788,9 +686,9 @@ function App() {
 
   if (!authenticated) {
     return (
-      <div className="ba-app is-static-bg">
-        <div className="ba-stage-bg" />
-        <div className="ba-stage-overlay" />
+      <div className="ba-app next-app is-static-bg">
+        <NextStage />
+        <NextInteractionLayer />
         <Suspense fallback={<BootLoader onComplete={() => {}} />}>
           <AuthPanel loading={authLoading} onPasswordLogin={handlePasswordLogin} previewAvailable={isPreviewAvailable()} />
         </Suspense>
@@ -800,18 +698,17 @@ function App() {
   }
 
   const renderSidebar = () => {
-    const isEthereal = theme?.startsWith("ethereal-");
     return (
-      <aside className={`ba-sidebar ${sidebarOpen ? "is-open" : ""} ${isEthereal ? "ethereal" : ""}`}>
+      <aside ref={(node) => { if (node) node.inert = !sidebarOpen; }} id="chat-history" aria-label="Conversation history" aria-hidden={!sidebarOpen} className={`ba-sidebar ${sidebarOpen ? "is-open" : ""}`}>
         <header className="ba-sidebar-header">
           <div className="ba-sidebar-profile">
             <img src={profile?.avatar_url || "/ba/arona-logo.jpg"} alt="Avatar" />
             <div>
-              <p>{isEthereal ? "Arona Chat" : (profile?.username || "Sensei")}</p>
-              <span>{isEthereal ? (profile?.username || "Sensei") : "SCHALE TERMINAL"}</span>
+              <p>{profile?.username || "Sensei"}</p>
+              <span>TEACHER PROFILE</span>
             </div>
           </div>
-<button type="button" className="ba-ghost-btn flex items-center justify-center" onClick={() => setSidebarOpen(false)} aria-label="Close sidebar">
+          <button type="button" className="ba-ghost-btn flex items-center justify-center" onClick={() => setSidebarOpen(false)} aria-label="Close sidebar">
               <X size={18} />
             </button>
         </header>
@@ -821,7 +718,6 @@ function App() {
             <MessageSquarePlus size={16} />
             <span>New Chat</span>
           </button>
-          {!isEthereal && (
             <button
               type="button"
               className="ba-secondary-btn"
@@ -834,8 +730,6 @@ function App() {
               <Settings2 size={16} />
               <span>Settings</span>
             </button>
-          )}
-          {!isEthereal && (
             <button
               type="button"
               className="ba-secondary-btn"
@@ -855,8 +749,6 @@ function App() {
               <FolderOpen size={16} />
               <span>Attachments</span>
             </button>
-          )}
-          {!isEthereal && (
             <button
               type="button"
               className="ba-secondary-btn"
@@ -876,9 +768,9 @@ function App() {
               <FolderOpen size={16} />
               <span>Library</span>
             </button>
-          )}
         </div>
 
+        <div className="next-section-label"><span>Conversation history</span><span>{sessions.length}</span></div>
         <div ref={sessionListRef} className="ba-session-list" onScroll={handleSessionListScroll}>
           {sessions.length > 0 ? (
             <>
@@ -889,6 +781,7 @@ function App() {
                       <button
                         type="button"
                         className="ba-session-item-main"
+                        aria-current={session.id === sessionId ? "page" : undefined}
                         onClick={() => {
                           setMenuSessionId(null);
                           void selectSession(session.id);
@@ -996,137 +889,44 @@ function App() {
           )}
         </div>
 
-        {isEthereal && (
-          <footer className="ba-sidebar-footer mt-auto flex flex-col gap-1 border-t border-[var(--arona-border-soft)] pt-3">
-            <button
-              type="button"
-              className="ba-secondary-btn !justify-start"
-              onClick={() => {
-                setAttachmentLibraryOpen(false);
-                setLibraryOpen(false);
-                setSettingsOpen(true);
-              }}
-            >
-              <Settings2 size={16} />
-              <span>Settings</span>
-            </button>
-          </footer>
-        )}
+        <footer className="next-sidebar-footer"><span>SESSION ARCHIVE</span><span>△ × ＋ ○</span></footer>
       </aside>
     );
   };
 
   return (
-    <div className={`ba-app ${profile?.dynamic_background ? "is-dynamic-bg" : "is-static-bg"}`}>
+    <div className={`ba-app next-app ${profile?.dynamic_background ? "is-dynamic-bg" : "is-static-bg"}${previewMode ? " is-preview" : ""}`}>
       {previewMode && (
         <div className="ba-preview-banner" role="status" aria-live="polite">
           ⚠ PREVIEW BUILD — Example data only · Changes are not persisted · No backend connection
         </div>
       )}
-      <div className="ba-stage-bg" />
-      <div className="ba-stage-overlay" />
-      <div className="ba-stage-grid" />
+      <NextStage />
 
       {renderSidebar()}
 
-      <main className={`ba-main ${isEthereal ? "ethereal" : ""}`} style={mainStyle}>
-        {isEthereal ? (
-          <>
-            <button
-              type="button"
-              className="ba-menu-btn-circular fixed top-6 left-6 z-[26]"
-              onClick={() => setSidebarOpen(true)}
-              aria-label="Open sidebar"
-            >
-              <Menu size={20} />
-            </button>
-            <button
-              type="button"
-              className="ba-menu-btn-circular fixed top-6 left-[72px] z-[26]"
-              onClick={triggerNewSession}
-              aria-label="New chat"
-              title="New chat"
-            >
-              <MessageSquarePlus size={20} />
-            </button>
-          </>
-        ) : (
-          <header className="ba-topbar" style={topbarStyle}>
-            <button type="button" className="ba-menu-btn" onClick={() => setSidebarOpen(true)} aria-label="Open sidebar">
-              <Menu size={20} />
-            </button>
-            <div className="ba-topbar-title">
-              <img src="/ba/arona-logo.jpg" alt="Arona" />
-              <div>
-                <p>Arona</p>
-                <span>SCHALE TERMINAL</span>
-              </div>
-            </div>
-            {hasConversationStarted ? (
-              <div className="flex items-center gap-2">
-                <div
-                  className="ba-topbar-info"
-                  style={{ opacity: topInfoOpacity, pointerEvents: topInfoOpacity > 0 ? "auto" : "none" }}
-                >
-                  <span>{displayedModel}</span>
-                  <span>{tokenCount} tokens</span>
-                  <strong>{topCostText}</strong>
-                </div>
-              </div>
-            ) : null}
-          </header>
-        )}
-
+      <main className="ba-main next-main">
+        <NextHeader
+          title={sessions.find((session) => session.id === sessionId)?.title || "New conversation"}
+          workspace={workspaces.find((workspace) => workspace.id === activeWorkspaceId)?.name || "Workspace"}
+          sidebarOpen={sidebarOpen}
+          onToggleSidebar={() => setSidebarOpen((current) => !current)}
+          models={models}
+          selectedModel={selectedModel}
+          modelBusy={sendingMessage}
+          onSelectModel={async (model) => {
+            try { await setSelectedModel(model); pushToast("Model updated.", "success"); }
+            catch (error) { pushToast(error instanceof Error ? error.message : "Failed to update model.", "error"); }
+          }}
+          onSettings={() => { setSettingsOpen(true); setAttachmentLibraryOpen(false); setLibraryOpen(false); }}
+          sending={sendingMessage}
+        />
         <Suspense fallback={<div className="ba-chat-shell-loading" />}>
-          <section className={`ba-chat-shell ${sidebarOpen ? "is-sidebar-open" : ""}`}>
-            {isEthereal && (
-              <div className={`ba-topbar-floating-container absolute top-6 left-0 right-0 z-[25] flex justify-center transition-all duration-300 ${(topbarVisible || sessionInfoOpen) ? "opacity-100 translate-y-0" : "opacity-0 -translate-y-4 pointer-events-none"}`}>
-                <div className="relative" ref={modelSelectorRef}>
-                  <div
-                    className="ba-topbar-model-selector-button flex items-center gap-2 px-4 py-2 rounded-full border border-[var(--arona-border-soft)] bg-white/80 backdrop-blur-md text-[0.9rem] font-semibold text-[var(--arona-text-p)] cursor-pointer transition-all hover:bg-white hover:shadow-md"
-                    onClick={() => setSessionInfoOpen(!sessionInfoOpen)}
-                  >
-                    {displayedModel}
-                    <MoreHorizontal size={14} className="opacity-50" />
-                  </div>
-
-                  {sessionInfoOpen && (
-                    <div className="absolute top-full mt-2 left-1/2 -translate-x-1/2 w-64 bg-white/95 backdrop-blur-xl border border-[var(--arona-border-soft)] rounded-2xl shadow-xl p-4 z-[210] animate-ba-model-enter origin-top">
-                      <div className="flex flex-col gap-3">
-                        <div className="flex flex-col">
-                          <span className="text-[0.7rem] font-bold text-[var(--arona-text-t)] uppercase tracking-wider">Model</span>
-                          <span className="text-sm font-semibold text-[var(--arona-text-p)] truncate">{displayedModel}</span>
-                        </div>
-                        <div className="flex flex-col">
-                          <span className="text-[0.7rem] font-bold text-[var(--arona-text-t)] uppercase tracking-wider">Tokens</span>
-                          <span className="text-sm font-semibold text-[var(--arona-text-p)]">{tokenCount.toLocaleString()}</span>
-                        </div>
-                        <div className="flex flex-col">
-                          <span className="text-[0.7rem] font-bold text-[var(--arona-text-t)] uppercase tracking-wider">Cost</span>
-                          <span className="text-sm font-semibold text-[var(--arona-text-p)]">{topCostText}</span>
-                        </div>
-                        <hr className="border-[var(--arona-border-soft)] my-1" />
-                        <button
-                          type="button"
-                          className="w-full py-2 px-3 text-xs font-bold text-center rounded-lg bg-[var(--arona-bg)] text-[var(--arona-text-s)] hover:bg-[var(--arona-border-soft)] transition-colors"
-                          onClick={() => {
-                            setSessionInfoOpen(false);
-                            setSettingsOpen(true);
-                          }}
-                        >
-                          Open Full Settings
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-            <ChatSession onScrollYChange={setChatScrollY} />
+          <section aria-label="Chat workspace" className={`ba-chat-shell ${sidebarOpen ? "is-sidebar-open" : ""}`}>
+            <ChatSession />
             <ChatInputArea />
           </section>
 
-          {!isEthereal && (
             <BottomDock
               onToggleSidebar={() => setSidebarOpen((current) => !current)}
               onNewSession={triggerNewSession}
@@ -1147,12 +947,11 @@ function App() {
                 }
               }}
               showUsageInfo={hasConversationStarted}
-              usageOpacity={bottomInfoOpacity}
+              usageOpacity={hasConversationStarted ? 1 : 0}
               usageSimpleText={bottomUsageSimpleText}
               usageDetailText={bottomUsageDetailText}
               usageCurrencyText={bottomCostText}
             />
-          )}
         </Suspense>
       </main>
 
@@ -1426,7 +1225,7 @@ function App() {
               autoFocus
             />
             <div className="ba-rename-modal-actions">
-              <button type="button" className="is-secondary" onClick={closeRenameDialog}>
+              <button type="button" className="is-secondary" data-next-close onClick={closeRenameDialog}>
                 Cancel
               </button>
               <button type="submit">Save</button>
@@ -1435,11 +1234,8 @@ function App() {
         </div>
       ) : null}
 
-      {transitionState === "curtain" && (
-        <div className="ba-transition ba-transition-curtain">
-          <img src="/ba/shitim/Tran_Shitim_Icon.png" alt="Transition icon" />
-        </div>
-      )}
+      {transitionState === "curtain" && <NextEntryCurtain />}
+      <NextInteractionLayer />
 
       <ToastStack toasts={toasts} dismissToast={dismissToast} />
     </div>
