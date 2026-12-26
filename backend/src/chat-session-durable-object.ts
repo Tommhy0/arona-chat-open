@@ -231,7 +231,7 @@ import {
   type GenericChatMessage,
   type GenericToolDefinition,
 } from "./llm-adapter";
-import { ThinkingStreamFilter, stripThinkingContent } from "@arona-chat/shared";
+import { ThinkingStreamFilter, stripThinkingContent, thinkingPrefixModeForEndpoint } from "@arona-chat/shared";
 import { createOpenRouter } from "@openrouter/ai-sdk-provider";
 import { streamText } from "ai";
 
@@ -1239,7 +1239,7 @@ export class ChatSessionDurableObject {
           (upstreamReaderError as any).upstream_status = upstream.status;
           throw upstreamReaderError;
         }
-        const sseThinkingFilter = new ThinkingStreamFilter();
+        const sseThinkingFilter = new ThinkingStreamFilter(thinkingPrefixModeForEndpoint(payload.api_endpoint, resolvedProtocol));
         const processParsedChunk = async (parsed: any) => {
           const chunk = sseParser.parseJsonPayload(parsed);
           if (chunk.error) {

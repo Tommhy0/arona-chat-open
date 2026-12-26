@@ -34,15 +34,10 @@ function createMockUpstream() {
         }
         res.writeHead(200, { "Content-Type": "text/event-stream; charset=utf-8" });
         if (parsed?.model === "qwen3-oss-think") {
-          res.write(
-            `data: ${JSON.stringify({ choices: [{ delta: { content: "<th" } }] })}\n\n`,
-          );
-          res.write(
-            `data: ${JSON.stringify({ choices: [{ delta: { content: "ink>开源模型隐藏思考过程</th" } }] })}\n\n`,
-          );
-          res.write(
-            `data: ${JSON.stringify({ choices: [{ delta: { content: "ink>\n\n老师，写法是 `<th" } }] })}\n\n`,
-          );
+          // Prompt-prefilled thinking arrives without an opening tag; long attributes exceed the old 36-char tail.
+          for (const content of ["SYNTHETIC_ORPHAN_PREFIX", "</th", "ink>", "<think attr=\"", "x".repeat(150), "\">", "SYNTHETIC_LONG_ATTRIBUTE_THOUGHT", "</think>", "\n\n老师，写法是 `<th"]) {
+            res.write(`data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\n`);
+          }
           res.write(
             `data: ${JSON.stringify({ choices: [{ delta: { content: "ink>正文</think>` 与：\n~~" } }] })}\n\n`,
           );
@@ -330,7 +325,15 @@ test("desktop local server supports auth, provider test, file upload, OpenAI/Ant
         { headers: { Authorization: `Bearer ${token}` } },
       )
     ).text();
-    assert.doesNotMatch(ossSse, /开源模型隐藏思考过程/);
+    assert.doesNotMatch(ossSse, /SYNTHETIC_ORPHAN_PREFIX|SYNTHETIC_LONG_ATTRIBUTE_THOUGHT|<think attr=/);
+    const ossVisible = ossSse
+      .split("\n")
+      .filter((line) => line.startsWith("data: ") && line !== "data: [DONE]")
+      .map((line) => JSON.parse(line.slice(6)))
+      .filter((event) => event.type === "content_delta")
+      .map((event) => event.payload?.content_delta ?? "")
+      .join("");
+    assert.equal(ossVisible, "老师，写法是 `<think>正文</think>` 与：\n~~~xml\n<think>围栏正文</think>\n~~~\n开源模型已就绪！");
     assert.match(ossSse, /开源模型已就绪/);
     assert.match(ossSse, /`<think>正文<\/think>`/);
     assert.match(ossSse, /<think>围栏正文<\/think>/);
@@ -430,7 +433,15 @@ test("desktop local server supports auth, provider test, file upload, OpenAI/Ant
     });
     assert.equal(btwRes.status, 200);
     const btwSse = await btwRes.text();
-    assert.doesNotMatch(btwSse, /开源模型隐藏思考过程/);
+    assert.doesNotMatch(btwSse, /SYNTHETIC_ORPHAN_PREFIX|SYNTHETIC_LONG_ATTRIBUTE_THOUGHT|<think attr=/);
+    const btwVisible = btwSse
+      .split("\n")
+      .filter((line) => line.startsWith("data: ") && line !== "data: [DONE]")
+      .map((line) => JSON.parse(line.slice(6)))
+      .filter((event) => event.type === "content_delta")
+      .map((event) => event.content_delta ?? "")
+      .join("");
+    assert.equal(btwVisible, "老师，写法是 `<think>正文</think>` 与：\n~~~xml\n<think>围栏正文</think>\n~~~\n开源模型已就绪！");
     assert.match(btwSse, /开源模型已就绪/);
     assert.match(btwSse, /`<think>正文<\/think>`/);
     assert.match(btwSse, /"type":"done"/);

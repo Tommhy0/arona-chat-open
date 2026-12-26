@@ -1117,7 +1117,7 @@ app.post("/api/sessions/:id/fork", async (c) => {
       clonedId,
       newSessionId,
       src.role,
-      src.content,
+      src.role === "assistant" ? stripThinkingContent(src.content || "") : src.content,
       src.model ?? null,
       Number.isFinite(Number(src.created_at)) ? Number(src.created_at) : now + i,
       src.persona ?? null,

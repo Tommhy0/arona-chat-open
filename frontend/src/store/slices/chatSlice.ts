@@ -1300,6 +1300,8 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
         ...m,
         id: crypto.randomUUID(),
         session_id: newSessionId,
+        content: m.role === "assistant" ? stripThinkingContent(m.content || "") : m.content,
+        reasoning_summary: null,
         attachments: (m.attachments ?? []).map((att) => ({ ...att })),
       }));
       previewSessionMessages.set(newSessionId, copied);

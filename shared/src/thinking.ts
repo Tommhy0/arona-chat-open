@@ -6,12 +6,76 @@
  * inline code spans (`...`, ``...``), and fenced Markdown code blocks (``` and ~~~).
  */
 
-const OPEN_TAG_RE =
-  /<(?:think|thinking|thought|reasoning|reflection|inner_thought|\|thought\||｜thought｜|\|begin_of_thought\||｜begin▁of▁thought｜)(?:\s[^>]*)?>/i;
-const CLOSE_TAG_RE =
-  /<(?:\/(?:think|thinking|thought|reasoning|reflection|inner_thought|\|thought\||｜thought｜)|\|\/thought\||｜\/thought｜|\|end_of_thought\||｜end▁of▁thought｜)\s*>/i;
+// Match only supported structural markers, never arbitrary '<' in math or prose.
+// Keep a recognized partial marker until the delimiter is known; no fixed 36-character tail.
+const OPEN_TAGS = ["think", "thinking", "thought", "reasoning", "reflection", "inner_thought", "|thought|", "｜thought｜", "|begin_of_thought|", "｜begin▁of▁thought｜"];
+const CLOSE_TAGS = ["/think", "/thinking", "/thought", "/reasoning", "/reflection", "/inner_thought", "/|thought|", "/｜thought｜", "|/thought|", "｜/thought｜", "|end_of_thought|", "｜end▁of▁thought｜"];
+const MAX_MARKER_LENGTH = 16384;
+type CompleteTagCandidate = { index: number; length: number; kind: "open" | "close"; partial: false };
+type PartialTagCandidate = { index: number; kind: "open" | "close"; partial: true; recognized: boolean };
+type TagCandidate = CompleteTagCandidate | PartialTagCandidate;
 
-const MAX_TAG_HOLD_LEN = 36;
+function isCompleteTag(candidate: TagCandidate | null): candidate is CompleteTagCandidate {
+  return candidate !== null && !candidate.partial;
+}
+
+function findTagCandidate(str: string, kind: "open" | "close"): TagCandidate | null {
+  const names = kind === "open" ? OPEN_TAGS : CLOSE_TAGS;
+  for (let index = str.indexOf("<"); index >= 0; index = str.indexOf("<", index + 1)) {
+    const suffix = str.slice(index + 1);
+    const lower = suffix.toLowerCase();
+    for (const name of names) {
+      if (suffix.length < name.length && name.startsWith(lower)) {
+        return { index, kind, partial: true, recognized: false };
+      }
+      if (!lower.startsWith(name)) continue;
+      let pos = index + 1 + name.length;
+      if (pos === str.length) return { index, kind, partial: true, recognized: true };
+      if (str[pos] === ">") return { index, length: pos + 1 - index, kind, partial: false };
+      if (!/\s/u.test(str[pos])) continue;
+      // Long opening attributes, including quoted '>' characters; closing tags allow whitespace only.
+      let quote = "";
+      for (; pos < str.length; pos += 1) {
+        const ch = str[pos];
+        if (quote) {
+          if (ch === quote) quote = "";
+          continue;
+        }
+        if (ch === ">") return { index, length: pos + 1 - index, kind, partial: false };
+        if (kind === "close" && !/\s/u.test(ch)) break;
+        if (kind === "open" && (ch === '"' || ch === "'")) quote = ch;
+      }
+      if (pos === str.length) return { index, kind, partial: true, recognized: true };
+    }
+  }
+  return null;
+}
+
+/**
+ * Unknown providers may start with a prompt-prefilled thought and send only its closing tag.
+ * Default conservative mode withholds the ambiguous prefix until a structural boundary or EOF.
+ * Use "tagged" only when the caller explicitly knows unmarked prefixes are public.
+ * Use "prefilled" only when the upstream explicitly declares it starts inside a thought.
+ */
+export type ThinkingPrefixMode = "auto" | "tagged" | "prefilled";
+
+/** Only select streaming for exact HTTPS native hosts with a structured public text channel.
+ * Custom gateways (even ones declaring a native-shaped protocol) stay conservative.
+ * Prefilled mode requires an explicit upstream contract, not a model-name heuristic.
+ */
+export function thinkingPrefixModeForEndpoint(endpoint: string, protocol: string): ThinkingPrefixMode {
+  try {
+    const url = new URL(endpoint);
+    if (url.protocol !== "https:" || url.username || url.password || (url.port && url.port !== "443")) return "auto";
+    const host = url.hostname.toLowerCase();
+    if (host === "api.openai.com" && (protocol === "openai-chat" || protocol === "openai-responses")) return "tagged";
+    if (host === "api.anthropic.com" && protocol === "anthropic") return "tagged";
+    if (host === "generativelanguage.googleapis.com" && protocol === "gemini") return "tagged";
+  } catch {
+    // Unknown/non-URL endpoint: default conservative.
+  }
+  return "auto";
+}
 const MAX_INLINE_CODE_HOLD_LEN = 4096;
 
 type FenceState = {
@@ -204,6 +268,24 @@ function parseLineStartFenceClose(
 export class ThinkingStreamFilter {
   private buffer = "";
   private inThinking = false;
+  private prefixResolved: boolean;
+  private pendingVisible = "";
+  private discardRemainder = false;
+
+  constructor(mode: ThinkingPrefixMode = "auto") {
+    this.prefixResolved = mode === "tagged";
+    this.inThinking = mode === "prefilled";
+  }
+
+  private release(out: string, final: boolean): string {
+    if (!this.prefixResolved && !final) {
+      this.pendingVisible += out;
+      return "";
+    }
+    const visible = this.pendingVisible + out;
+    this.pendingVisible = "";
+    return visible;
+  }
   private fence: FenceState | null = null;
   private inlineCodeTicks = 0;
   private atLineStart = true;
@@ -211,13 +293,15 @@ export class ThinkingStreamFilter {
   private endedInThinking = false;
 
   push(chunk: string): string {
-    if (!chunk) return "";
+    if (!chunk || this.discardRemainder) return "";
     this.buffer += chunk;
-    return this.drain(false);
+    return this.release(this.drain(false), false);
   }
 
   flush(): string {
-    return this.drain(true);
+    const out = this.drain(true);
+    if (this.inThinking) this.endedInThinking = true;
+    return this.release(out, true);
   }
 
   wasTruncatedInThinking(): boolean {
@@ -245,17 +329,27 @@ export class ThinkingStreamFilter {
     while (this.buffer.length > 0) {
       // 1. Inside a real thinking block — discard until matching closing tag
       if (this.inThinking) {
-        const closeMatch = CLOSE_TAG_RE.exec(this.buffer);
-        if (closeMatch) {
-          this.buffer = this.buffer.slice(closeMatch.index + closeMatch[0].length);
+        const close = findTagCandidate(this.buffer, "close");
+        if (isCompleteTag(close) && close.length <= MAX_MARKER_LENGTH) {
+          this.buffer = this.buffer.slice(close.index + close.length);
           this.inThinking = false;
+          this.prefixResolved = true;
           continue;
         }
-        if (!isFinal && this.buffer.length > MAX_TAG_HOLD_LEN) {
-          this.buffer = this.buffer.slice(this.buffer.length - MAX_TAG_HOLD_LEN);
+        if (isCompleteTag(close) && close.length > MAX_MARKER_LENGTH) {
+          this.buffer = "";
+          this.discardRemainder = true;
+          this.endedInThinking = true;
         } else if (isFinal) {
           this.buffer = "";
           this.endedInThinking = true;
+        } else {
+          this.buffer = close ? this.buffer.slice(close.index) : "";
+          if (this.buffer.length > MAX_MARKER_LENGTH) {
+            this.buffer = "";
+            this.discardRemainder = true;
+            this.endedInThinking = true;
+          }
         }
         break;
       }
@@ -400,8 +494,8 @@ export class ThinkingStreamFilter {
       // 5. Find earliest special marker in normal prose
       const fenceCand = findEarliestFenceCandidate(this.buffer, this.atLineStart, isFinal);
       const backtickIdx = findNextUnescapedBacktick(this.buffer, 0);
-      const openMatch = OPEN_TAG_RE.exec(this.buffer);
-      const closeMatch = !this.emittedAnyVisible ? CLOSE_TAG_RE.exec(this.buffer) : null;
+      const openMatch = findTagCandidate(this.buffer, "open");
+      const closeMatch = findTagCandidate(this.buffer, "close");
 
       type MarkerKind = "fence" | "inline-code" | "open-think" | "orphan-close";
       let nextKind: MarkerKind | null = null;
@@ -475,18 +569,57 @@ export class ThinkingStreamFilter {
         continue;
       }
 
-      if (nextKind === "open-think" && openMatch) {
-        if (openMatch.index > 0) {
-          out += this.emitVisible(this.buffer.slice(0, openMatch.index));
+      if ((nextKind === "open-think" && openMatch) || (nextKind === "orphan-close" && closeMatch)) {
+        const marker = nextKind === "open-think" ? openMatch! : closeMatch!;
+        if (!isCompleteTag(marker)) {
+          if (marker.index > 0) {
+            out += this.emitVisible(this.buffer.slice(0, marker.index));
+            this.buffer = this.buffer.slice(marker.index);
+          }
+          if (this.buffer.length > MAX_MARKER_LENGTH || (isFinal && marker.recognized)) {
+            // Fail closed for an oversized or unfinished recognized protocol marker.
+            if (marker.kind === "close" && !this.prefixResolved) {
+              this.pendingVisible = "";
+              out = "";
+            }
+            this.buffer = "";
+            this.discardRemainder = true;
+            this.endedInThinking = true;
+          } else if (isFinal) {
+            out += this.emitVisible(this.buffer);
+            this.buffer = "";
+          }
+          break;
         }
-        this.buffer = this.buffer.slice(openMatch.index + openMatch[0].length);
-        this.inThinking = true;
-        continue;
-      }
-
-      if (nextKind === "orphan-close" && closeMatch) {
-        // Everything before an orphan closing </think> was prompt-prefilled reasoning
-        this.buffer = this.buffer.slice(closeMatch.index + closeMatch[0].length);
+        if (marker.length > MAX_MARKER_LENGTH) {
+          if (marker.kind === "close" && !this.prefixResolved) {
+            this.pendingVisible = "";
+            out = "";
+          } else if (marker.index > 0) {
+            out += this.emitVisible(this.buffer.slice(0, marker.index));
+          }
+          this.buffer = "";
+          this.discardRemainder = true;
+          this.endedInThinking = true;
+          break;
+        }
+        if (marker.kind === "open") {
+          if (marker.index > 0) out += this.emitVisible(this.buffer.slice(0, marker.index));
+          this.buffer = this.buffer.slice(marker.index + marker.length);
+          this.inThinking = true;
+          continue;
+        }
+        // A closing marker without an opening marker can be a prefilled thought.
+        // Before a confirmed boundary, discard ALL withheld prefix, even across prior pushes.
+        if (!this.prefixResolved) {
+          this.pendingVisible = "";
+          out = "";
+          this.emittedAnyVisible = false;
+        } else if (marker.index > 0) {
+          out += this.emitVisible(this.buffer.slice(0, marker.index));
+        }
+        this.buffer = this.buffer.slice(marker.index + marker.length);
+        this.prefixResolved = true;
         this.atLineStart = true;
         continue;
       }
@@ -494,10 +627,6 @@ export class ThinkingStreamFilter {
       // 6. No full marker found: hold back potential partial `<...` or `\` at tail when streaming
       if (!isFinal) {
         let holdFrom = this.buffer.length;
-        const lastLt = this.buffer.lastIndexOf("<");
-        if (lastLt >= 0 && this.buffer.length - lastLt < MAX_TAG_HOLD_LEN) {
-          holdFrom = Math.min(holdFrom, lastLt);
-        }
         // Hold trailing backslash(es) so `\` + `` ` `` isn't misclassified across chunks
         if (this.buffer.endsWith("\\")) {
           let bs = this.buffer.length - 1;

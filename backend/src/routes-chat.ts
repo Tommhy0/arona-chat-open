@@ -233,7 +233,7 @@ import {
   type GenericChatMessage,
   type GenericToolDefinition,
 } from "./llm-adapter";
-import { ThinkingStreamFilter, stripThinkingContent, type BtwContextMessage, type UsageSummary } from "@arona-chat/shared";
+import { ThinkingStreamFilter, thinkingPrefixModeForEndpoint, stripThinkingContent, type BtwContextMessage, type UsageSummary } from "@arona-chat/shared";
 import { SessionRepository, MessageRepository, AttachmentRepository } from "./repositories";
 
 app.post("/api/chat/stream", async (c) => {
@@ -806,8 +806,14 @@ app.post("/api/chat/btw/stream", async (c) => {
 
   const genericMessages: GenericChatMessage[] = [
     { role: "system", content: `${systemBase}${btwGuidance}` },
-    ...anchorMessages.slice(-24).map((m) => ({ role: m.role, content: m.content })),
-    ...btwMessages.slice(-24).map((m) => ({ role: m.role, content: m.content })),
+    ...anchorMessages.slice(-24).map((m) => ({
+      role: m.role,
+      content: m.role === "assistant" ? stripThinkingContent(m.content) : m.content,
+    })),
+    ...btwMessages.slice(-24).map((m) => ({
+      role: m.role,
+      content: m.role === "assistant" ? stripThinkingContent(m.content) : m.content,
+    })),
   ];
 
   const apiEndpoint = providerResolution.endpoint;
@@ -850,7 +856,7 @@ app.post("/api/chat/btw/stream", async (c) => {
           return;
         }
         const contentType = (upstream.headers.get("content-type") || "").toLowerCase();
-        const thinkingFilter = new ThinkingStreamFilter();
+        const thinkingFilter = new ThinkingStreamFilter(thinkingPrefixModeForEndpoint(apiEndpoint, resolvedProtocol));
         if (contentType.includes("application/json") && !contentType.includes("text/event-stream")) {
           const json = (await upstream.json()) as Record<string, unknown>;
           const text = stripThinkingContent(extractNonStreamCompletion(resolvedProtocol, json, selectedModel).text);

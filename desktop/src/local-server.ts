@@ -4,6 +4,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import {
   ThinkingStreamFilter,
+  thinkingPrefixModeForEndpoint,
   stripThinkingContent,
   type AiModel,
   AiProvider,
@@ -738,7 +739,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
     });
 
     let fullContent = "";
-    const thinkingFilter = new ThinkingStreamFilter();
+    const thinkingFilter = new ThinkingStreamFilter(thinkingPrefixModeForEndpoint(provider.endpoint, protocol));
 
     try {
       const response = await fetch(url, {
@@ -1712,6 +1713,8 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
           ...msg,
           id: crypto.randomUUID(),
           session_id: forkedSessionId,
+          content: msg.role === "assistant" ? stripThinkingContent(msg.content || "") : msg.content,
+          reasoning_summary: null,
           attachments: (msg.attachments ?? []).map((att) => ({ ...att })),
           created_at: Number.isFinite(Number(msg.created_at)) ? Number(msg.created_at) : now + idx,
         }));
@@ -2082,8 +2085,14 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
 
         const genericMessages: GenericChatMessage[] = [
           { role: "system", content: `${basePrompt}${btwGuidance}` },
-          ...anchorMessages.slice(-24).map((m) => ({ role: m.role, content: m.content })),
-          ...btwMessages.slice(-24).map((m) => ({ role: m.role, content: m.content })),
+          ...anchorMessages.slice(-24).map((m) => ({
+            role: m.role,
+            content: m.role === "assistant" ? stripThinkingContent(m.content) : m.content,
+          })),
+          ...btwMessages.slice(-24).map((m) => ({
+            role: m.role,
+            content: m.role === "assistant" ? stripThinkingContent(m.content) : m.content,
+          })),
         ];
 
         const upstreamBody = buildChatRequestBody({
@@ -2107,7 +2116,7 @@ export async function startLocalServer(options: LocalServerOptions): Promise<Loc
           }
         });
 
-        const thinkingFilter = new ThinkingStreamFilter();
+        const thinkingFilter = new ThinkingStreamFilter(thinkingPrefixModeForEndpoint(provider.endpoint, protocol));
         let fullContent = "";
         let usagePrompt = 0;
         let usageCompletion = 0;
