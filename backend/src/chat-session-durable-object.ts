@@ -222,6 +222,15 @@ import {
 } from "./chat-stream";
 import type { Env } from "./types";
 import { TOOLS, getAvailableTools } from "./tools";
+import {
+  buildChatRequestBody,
+  buildUpstreamHeaders,
+  resolveChatEndpointUrl,
+  resolveProviderProtocol,
+  UnifiedSseParser,
+  type GenericChatMessage,
+  type GenericToolDefinition,
+} from "./llm-adapter";
 import { createOpenRouter } from "@openrouter/ai-sdk-provider";
 import { streamText } from "ai";
 
@@ -799,7 +808,9 @@ export class ChatSessionDurableObject {
           }
           let revealedErrorMessage = errorMessage;
           const isUpstreamError = Boolean(upstreamError?.upstream_status);
-          if (isUpstreamError && !target.payload.is_admin) {
+          const runtimePayloadForError = this.runtimePayloads.get(target.job_id);
+          const isBuiltInProvider = runtimePayloadForError ? runtimePayloadForError.is_built_in : true;
+          if (isUpstreamError && !target.payload.is_admin && isBuiltInProvider) {
             const showToUsers = this.env.SHOW_UPSTREAM_ERROR_TO_USERS === "1" || this.env.SHOW_UPSTREAM_ERROR_TO_USERS === "true";
             if (!showToUsers) {
               revealedErrorMessage = "Upstream API Error";
@@ -917,9 +928,10 @@ export class ChatSessionDurableObject {
               description: handler.definition.function.description,
               parameters: handler.definition.function.parameters as any,
               execute: async (args: any) => {
+                const actorName = payload.persona === "plana" ? "Plana" : "Arona";
                 const searchTip = name === "web_search"
-                  ? `\n> **Arona is searching:** \`${args.query}\`...\n`
-                  : `\n> **Arona is using tool:** \`${name}\`...\n`;
+                  ? `\n> **${actorName} is searching:** \`${args.query}\`...\n`
+                  : `\n> **${actorName} is using tool:** \`${name}\`...\n`;
                 await this.appendEvent(job.job_id, "content_delta", { content_delta: searchTip });
                 return await handler.execute(args, this.env, { defaultCount: payload.chat_settings.web_search_max_results });
               },
@@ -1091,6 +1103,17 @@ export class ChatSessionDurableObject {
         job_id: job.job_id,
         model: payload.selected_model,
       });
+      const resolvedProtocol = payload.api_protocol ?? resolveProviderProtocol(payload.api_endpoint, payload.api_key);
+      const resolvedRequestUrl = resolveChatEndpointUrl(payload.api_endpoint, resolvedProtocol, payload.selected_model, true);
+      const activeTools = payload.chat_settings.web_search_enabled ? (getAvailableTools() as GenericToolDefinition[]) : [];
+      const baseMaxTokens = Number(
+        (payload.upstream_request_body as Record<string, unknown>).max_tokens ??
+        (payload.upstream_request_body as Record<string, unknown>).max_completion_tokens ??
+        (payload.upstream_request_body as Record<string, unknown>).max_output_tokens ??
+        payload.chat_settings.max_output_tokens,
+      ) || payload.chat_settings.max_output_tokens;
+      const isReasoningExcluded = shouldExcludeReasoning(payload.selected_model, payload.selected_model);
+
       while (iteration < maxIterations) {
         iteration += 1;
         let fullResponse = "";
@@ -1098,21 +1121,23 @@ export class ChatSessionDurableObject {
         let responseModel = payload.selected_model;
         let usage: OpenRouterUsage | null = null;
         let streamBuffer = "";
-        const toolCalls: any[] = [];
+        const sseParser = new UnifiedSseParser(resolvedProtocol);
 
-        const currentUpstreamRequestBody = payload.use_chat_completions_api
-          ? {
-              ...payload.upstream_request_body,
-              messages: currentMessages,
-            }
-          : {
-              ...payload.upstream_request_body,
-              input: currentMessages.map((item) => ({
-                type: "message" as const,
-                role: item.role,
-                content: toResponsesInputContent(item.content),
-              })),
-            };
+        const currentUpstreamRequestBody = buildChatRequestBody({
+          endpoint: payload.api_endpoint,
+          protocol: resolvedProtocol,
+          modelName: payload.selected_model,
+          messages: currentMessages as GenericChatMessage[],
+          stream: true,
+          maxOutputTokens: baseMaxTokens,
+          disableMaxOutputTokens: Boolean(payload.chat_settings.disable_max_output_tokens),
+          reasoningEffort: payload.chat_settings.reasoning_effort,
+          excludeReasoning: isReasoningExcluded,
+          serviceTier: payload.chat_settings.service_tier,
+          isBuiltIn: payload.is_built_in,
+          tools: activeTools,
+          hasPdfAttachment: Boolean(payload.has_pdf_attachment),
+        });
 
         const upstreamAbortController = new AbortController();
         const upstreamTimeout = setTimeout(() => upstreamAbortController.abort(), CHAT_STREAM_UPSTREAM_TIMEOUT_MS);
@@ -1120,6 +1145,7 @@ export class ChatSessionDurableObject {
 
         const computedMaxTokens =
           (currentUpstreamRequestBody as Record<string, unknown>).max_tokens ??
+          (currentUpstreamRequestBody as Record<string, unknown>).max_completion_tokens ??
           (currentUpstreamRequestBody as Record<string, unknown>).max_output_tokens ??
           null;
         logInfo("chat.do.upstream_request", {
@@ -1127,13 +1153,12 @@ export class ChatSessionDurableObject {
           job_id: job.job_id,
           iteration,
           model: payload.selected_model,
-          endpoint: payload.api_endpoint,
+          protocol: resolvedProtocol,
+          endpoint: resolvedRequestUrl,
           max_tokens: computedMaxTokens,
           message_count: Array.isArray(currentMessages) ? currentMessages.length : 0,
-          use_chat_completions_api: payload.use_chat_completions_api,
-          has_tools: Array.isArray((currentUpstreamRequestBody as Record<string, unknown>).tools)
-            ? ((currentUpstreamRequestBody as Record<string, unknown>).tools as unknown[]).length > 0
-            : false,
+          use_chat_completions_api: resolvedProtocol === "openai-chat" || resolvedProtocol === "azure-openai",
+          has_tools: activeTools.length > 0,
           has_plugins: Array.isArray((currentUpstreamRequestBody as Record<string, unknown>).plugins)
             ? ((currentUpstreamRequestBody as Record<string, unknown>).plugins as unknown[]).length > 0
             : false,
@@ -1141,12 +1166,9 @@ export class ChatSessionDurableObject {
         });
         const upstreamStartTime = Date.now();
         try {
-          upstream = await fetch(payload.api_endpoint, {
+          upstream = await fetch(resolvedRequestUrl, {
             method: "POST",
-            headers: {
-              Authorization: `Bearer ${payload.api_key}`,
-              "Content-Type": "application/json",
-            },
+            headers: buildUpstreamHeaders(payload.api_endpoint, resolvedProtocol, payload.api_key, payload.request_url),
             body: JSON.stringify(currentUpstreamRequestBody),
             signal: upstreamAbortController.signal,
           });
@@ -1176,68 +1198,35 @@ export class ChatSessionDurableObject {
             user_message_id: payload.user_message_id,
             iteration,
             model: payload.selected_model,
-            endpoint: payload.api_endpoint,
+            protocol: resolvedProtocol,
+            endpoint: resolvedRequestUrl,
             upstream_status: upstream.status,
             upstream_status_text: upstream.statusText,
             upstream_reason: upstreamReason.slice(0, 500),
             request_url: payload.request_url,
           });
-          const upstreamError = new Error(`Upstream error (${upstream.status}): ${upstreamReason}`);
-          (upstreamError as Error & {
+          const upstreamError = new Error(`Upstream error (${upstream.status}): ${upstreamReason}`) as Error & {
             upstream_status?: number;
             upstream_status_text?: string;
             upstream_reason?: string;
             upstream_endpoint?: string;
             upstream_model?: string;
             upstream_iteration?: number;
-          }).upstream_status = upstream.status;
-          (upstreamError as Error & {
-            upstream_status?: number;
-            upstream_status_text?: string;
-            upstream_reason?: string;
-            upstream_endpoint?: string;
-            upstream_model?: string;
-            upstream_iteration?: number;
-          }).upstream_status_text = upstream.statusText;
-          (upstreamError as Error & {
-            upstream_status?: number;
-            upstream_status_text?: string;
-            upstream_reason?: string;
-            upstream_endpoint?: string;
-            upstream_model?: string;
-            upstream_iteration?: number;
-          }).upstream_reason = upstreamReason.slice(0, 500);
-          (upstreamError as Error & {
-            upstream_status?: number;
-            upstream_status_text?: string;
-            upstream_reason?: string;
-            upstream_endpoint?: string;
-            upstream_model?: string;
-            upstream_iteration?: number;
-          }).upstream_endpoint = payload.api_endpoint;
-          (upstreamError as Error & {
-            upstream_status?: number;
-            upstream_status_text?: string;
-            upstream_reason?: string;
-            upstream_endpoint?: string;
-            upstream_model?: string;
-            upstream_iteration?: number;
-          }).upstream_model = payload.selected_model;
-          (upstreamError as Error & {
-            upstream_status?: number;
-            upstream_status_text?: string;
-            upstream_reason?: string;
-            upstream_endpoint?: string;
-            upstream_model?: string;
-            upstream_iteration?: number;
-          }).upstream_iteration = iteration;
+          };
+          upstreamError.upstream_status = upstream.status;
+          upstreamError.upstream_status_text = upstream.statusText;
+          upstreamError.upstream_reason = upstreamReason.slice(0, 500);
+          upstreamError.upstream_endpoint = resolvedRequestUrl;
+          upstreamError.upstream_model = payload.selected_model;
+          upstreamError.upstream_iteration = iteration;
           throw upstreamError;
         }
         logTrace("chat.do.run.upstream_connected", {
           session_id: payload.session_id,
           job_id: job.job_id,
           iteration,
-          endpoint: payload.api_endpoint,
+          protocol: resolvedProtocol,
+          endpoint: resolvedRequestUrl,
         });
         const upstreamReader = upstream.body?.getReader();
         if (!upstreamReader) {
@@ -1245,6 +1234,33 @@ export class ChatSessionDurableObject {
           (upstreamReaderError as any).upstream_status = upstream.status;
           throw upstreamReaderError;
         }
+        const processParsedChunk = async (parsed: any) => {
+          const chunk = sseParser.parseJsonPayload(parsed);
+          if (chunk.error) {
+            const streamError = new Error(chunk.error);
+            (streamError as any).upstream_status = 200;
+            throw streamError;
+          }
+          if (chunk.model) {
+            responseModel = chunk.model;
+          }
+          if (chunk.contentDelta) {
+            fullResponse += chunk.contentDelta;
+            job.updated_at = Date.now();
+            await this.appendEvent(job.job_id, "content_delta", { content_delta: chunk.contentDelta });
+          }
+          if (chunk.reasoningDelta) {
+            reasoningSummary += chunk.reasoningDelta;
+            job.updated_at = Date.now();
+            await this.appendEvent(job.job_id, "reasoning_delta", { reasoning_delta: chunk.reasoningDelta });
+          }
+          if (chunk.usage) {
+            const parsedUsage = parseOpenRouterUsage(chunk.usage);
+            if (parsedUsage) {
+              usage = parsedUsage;
+            }
+          }
+        };
         try {
           while (true) {
             let done: boolean;
@@ -1271,7 +1287,7 @@ export class ChatSessionDurableObject {
                 continue;
               }
               const payloadText = line.slice(5).trim();
-              if (payloadText === "[DONE]") {
+              if (!payloadText || payloadText === "[DONE]") {
                 lineBreakIndex = streamBuffer.indexOf("\n");
                 continue;
               }
@@ -1282,71 +1298,30 @@ export class ChatSessionDurableObject {
                 lineBreakIndex = streamBuffer.indexOf("\n");
                 continue;
               }
-              if (parsed && typeof parsed === "object") {
-                if (parsed.error) {
-                  const streamError = new Error(typeof parsed.error === "string" ? parsed.error : parsed.error.message || "Unknown error");
-                  (streamError as any).upstream_status = 200; // It was a successful connection but returned an error in the stream
-                  throw streamError;
-                }
-                if (parsed.model) {
-                  responseModel = parsed.model;
-                }
-                const choices = parsed.choices;
-                if (Array.isArray(choices) && choices.length > 0) {
-                  const delta = choices[0].delta;
-                  if (delta) {
-                    if (delta.content) {
-                      const deltaText = typeof delta.content === "string" ? delta.content : extractModelMessageContent(delta.content);
-                      if (deltaText) {
-                        fullResponse += deltaText;
-                        job.updated_at = Date.now();
-                        await this.appendEvent(job.job_id, "content_delta", { content_delta: deltaText });
-                      }
-                    }
-                    let reasoningText = "";
-                    if (delta.reasoning) {
-                      reasoningText = delta.reasoning;
-                    } else if (Array.isArray(delta.reasoning_details)) {
-                      for (const detail of delta.reasoning_details) {
-                        if (typeof detail === "string") {
-                          reasoningText += detail;
-                        } else if (detail && typeof detail === "object" && typeof detail.text === "string") {
-                          reasoningText += detail.text;
-                        }
-                      }
-                    }
-
-                    if (reasoningText) {
-                      reasoningSummary += reasoningText;
-                      job.updated_at = Date.now();
-                      await this.appendEvent(job.job_id, "reasoning_delta", { reasoning_delta: reasoningText });
-                    }
-                    if (delta.tool_calls) {
-                      for (const tc of delta.tool_calls) {
-                        if (!toolCalls[tc.index]) {
-                          toolCalls[tc.index] = { id: tc.id, type: tc.type, function: { name: "", arguments: "" } };
-                        }
-                        if (tc.id) {
-                          toolCalls[tc.index].id = tc.id;
-                        }
-                        if (tc.function?.name) {
-                          toolCalls[tc.index].function.name += tc.function.name;
-                        }
-                        if (tc.function?.arguments) {
-                          toolCalls[tc.index].function.arguments += tc.function.arguments;
-                        }
-                      }
-                    }
-                  }
-                }
-                usage = parseOpenRouterUsage(parsed.usage);
-              }
+              await processParsedChunk(parsed);
               lineBreakIndex = streamBuffer.indexOf("\n");
+            }
+          }
+          const trailingLine = streamBuffer.trim();
+          if (trailingLine.startsWith("data:")) {
+            const payloadText = trailingLine.slice(5).trim();
+            if (payloadText && payloadText !== "[DONE]") {
+              try {
+                await processParsedChunk(JSON.parse(payloadText));
+              } catch {
+                // ignore incomplete trailing chunk
+              }
             }
           }
         } finally {
           upstreamReader.releaseLock();
         }
+
+        const finalChunkUsage = sseParser.getUsage();
+        if (!usage && finalChunkUsage) {
+          usage = parseOpenRouterUsage(finalChunkUsage);
+        }
+        const toolCalls = sseParser.getToolCalls();
 
         if (usage) {
           finalUsage.prompt_tokens = toFiniteNumber(finalUsage.prompt_tokens) + toFiniteNumber(usage.prompt_tokens);
@@ -1360,6 +1335,7 @@ export class ChatSessionDurableObject {
 
         if (toolCalls.length > 0) {
           const activeToolCalls = toolCalls.filter((tc) => tc.function.name);
+          const actorName = payload.persona === "plana" ? "Plana" : "Arona";
           currentMessages.push({
             role: "assistant",
             content: fullResponse || "",
@@ -1378,8 +1354,8 @@ export class ChatSessionDurableObject {
             let result: string;
             if (handler) {
               const searchTip = toolName === "web_search"
-                ? `\n> **Arona is searching:** \`${toolArgs.query}\`...\n`
-                : `\n> **Arona is using tool:** \`${toolName}\`...\n`;
+                ? `\n> **${actorName} is searching:** \`${toolArgs.query}\`...\n`
+                : `\n> **${actorName} is using tool:** \`${toolName}\`...\n`;
               await this.appendEvent(job.job_id, "content_delta", { content_delta: searchTip });
               result = await handler.execute(toolArgs, this.env, { defaultCount: payload.chat_settings.web_search_max_results });
             } else {
@@ -1437,7 +1413,7 @@ export class ChatSessionDurableObject {
               lastFullResponse,
               payload.user_id,
             );
-            await insertUsageRecord(db, payload.session_id, titleResult.model, titleResult.usage, pricingTable, payload.user_id, payload.chat_settings.service_tier);
+            await insertUsageRecord(db, payload.session_id, titleResult.model, titleResult.usage, pricingTable, payload.user_id, payload.chat_settings.service_tier, !titleIsBuiltIn);
             if (titleResult.title) {
               await db.prepare("UPDATE sessions SET title = ? WHERE id = ?").bind(titleResult.title, payload.session_id).run();
             }
@@ -1447,7 +1423,7 @@ export class ChatSessionDurableObject {
           }
         }
       }
-      await insertUsageRecord(db, payload.session_id, finalResponseModel, finalUsage, pricingTable, payload.user_id, payload.chat_settings.service_tier);
+      await insertUsageRecord(db, payload.session_id, finalResponseModel, finalUsage, pricingTable, payload.user_id, payload.chat_settings.service_tier, !payload.is_built_in);
       logInfo("chat.do.run.persisted_assistant", {
         session_id: payload.session_id,
         job_id: job.job_id,

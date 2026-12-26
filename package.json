@@ -5,15 +5,19 @@
   "workspaces": [
     "frontend",
     "backend",
-    "shared"
+    "shared",
+    "desktop"
   ],
   "scripts": {
     "preview:local": "node scripts/local-preview.mjs",
     "dev:frontend": "npm run dev --workspace=frontend",
     "dev:backend": "npm run dev --workspace=backend",
+    "dev:desktop": "npm run build:frontend && npm run dev --workspace=desktop",
     "dev": "npm run dev:frontend & npm run dev:backend",
     "build:frontend": "npm run build --workspace=frontend",
     "build:backend": "npm run build --workspace=backend",
+    "build:desktop:code": "npm run build:code --workspace=desktop",
+    "build:win": "npm run build:frontend && npm run make-icon --workspace=desktop && npm run dist:win --workspace=desktop",
     "build": "npm run build:frontend",
     "test:smoke": "playwright test --project=smoke",
     "test:e2e": "playwright test --project=e2e"

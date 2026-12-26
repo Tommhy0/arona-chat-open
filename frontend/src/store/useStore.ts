@@ -2,7 +2,9 @@ import { create } from "zustand";
 import { API_URL as UNIFIED_API_URL, isPreviewAvailable as UNIFIED_isPreviewAvailable } from "../config";
 import type {
   AiProvider,
+  AiProviderProtocol,
   AiModel,
+  ProviderTestResult,
   ChatGenerationSettings,
   LogLevel,
   Message,
@@ -24,7 +26,9 @@ import type {
 } from "@arona-chat/shared";
 export type {
   AiProvider,
+  AiProviderProtocol,
   AiModel,
+  ProviderTestResult,
   ChatGenerationSettings,
   LogLevel,
   Message,
@@ -182,6 +186,7 @@ export interface Store {
   selectSession: (sessionId: string) => Promise<void>;
   clearSession: () => void;
   sendMessage: (content: string, attachments?: MessageAttachment[]) => Promise<void>;
+  stopStreaming: () => void;
   regenerateLastMessage: () => Promise<void>;
   reconnectStream: () => Promise<void>;
   waitForStreamCompletion: () => Promise<void>;
@@ -228,9 +233,10 @@ export interface Store {
   deleteLibraryItem: (fileId: string) => Promise<void>;
 
   refreshAiProviders: () => Promise<void>;
-  createAiProvider: (payload: { name: string; endpoint: string; api_key: string; visibility?: string }) => Promise<void>;
-  updateAiProvider: (id: string, payload: { name?: string; endpoint?: string; api_key?: string; visibility?: string }) => Promise<void>;
+  createAiProvider: (payload: { name: string; endpoint: string; api_key: string; protocol?: AiProviderProtocol; visibility?: string }) => Promise<void>;
+  updateAiProvider: (id: string, payload: { name?: string; endpoint?: string; api_key?: string; protocol?: AiProviderProtocol; visibility?: string }) => Promise<void>;
   deleteAiProvider: (id: string) => Promise<void>;
+  testAiProvider: (payload: { provider_id?: string; endpoint?: string; api_key?: string; protocol?: AiProviderProtocol }) => Promise<ProviderTestResult>;
 
   refreshAdminUsers: () => Promise<void>;
   updateUserPermissions: (userId: string, payload: { can_manage_ai?: boolean; can_view_all_users?: boolean }) => Promise<void>;
@@ -240,7 +246,7 @@ export interface Store {
   createAiModel: (payload: { provider_id: string; model_id: string; name: string; input_usd_per_million?: number; output_usd_per_million?: number }) => Promise<void>;
   updateAiModel: (id: string, payload: Partial<AiModel>) => Promise<void>;
   deleteAiModel: (id: string) => Promise<void>;
-  fetchUpstreamModels: () => Promise<{ data: { id: string; name: string; pricing?: { prompt?: number; input?: number; completion?: number; output?: number } }[] }>;
+  fetchUpstreamModels: (providerId?: string) => Promise<{ data: { id: string; name: string; pricing?: { prompt?: number; input?: number; completion?: number; output?: number } }[] }>;
 }
 
 type RequestInitWithAuth = RequestInit & { token?: string | null };
@@ -302,8 +308,8 @@ export const PREVIEW_MOCK_PROFILE: UserProfile = {
   avatar_url: null,
   dynamic_background: true,
   theme: "ethereal-light",
-  arona_bubble_style: "none",
-  ethereal_streaming_style: "typewriter",
+  arona_bubble_style: "border",
+  ethereal_streaming_style: "buffered",
   send_shortcut: "ctrl_enter",
   conversation_library_enabled: true,
   updated_at: Date.now(),
@@ -741,6 +747,9 @@ export const convertImageToSdrIfPossible = async (
   }
 
   const compressionEnabled = options?.enabled ?? true;
+  if (!compressionEnabled) {
+    return file;
+  }
   const maxDim = options?.maxDimension && options.maxDimension > 0 ? options.maxDimension : 2048;
 
   let bitmap: ImageBitmap | null = null;
@@ -749,16 +758,14 @@ export const convertImageToSdrIfPossible = async (
     const origWidth = bitmap.width;
     const origHeight = bitmap.height;
 
-    const exceedsMaxDim = compressionEnabled && (origWidth > maxDim || origHeight > maxDim);
-
-    let targetWidth = origWidth;
-    let targetHeight = origHeight;
-
-    if (exceedsMaxDim) {
-      const scale = maxDim / Math.max(origWidth, origHeight);
-      targetWidth = Math.max(1, Math.round(origWidth * scale));
-      targetHeight = Math.max(1, Math.round(origHeight * scale));
+    const exceedsMaxDim = origWidth > maxDim || origHeight > maxDim;
+    if (!exceedsMaxDim) {
+      return file;
     }
+
+    const scale = maxDim / Math.max(origWidth, origHeight);
+    const targetWidth = Math.max(1, Math.round(origWidth * scale));
+    const targetHeight = Math.max(1, Math.round(origHeight * scale));
 
     const canvas = document.createElement("canvas");
     canvas.width = targetWidth;
@@ -1065,6 +1072,14 @@ export const buildStreamFailureState = (
   created_at: Date.now(),
 });
 
+let activeChatStreamAbortController: AbortController | null = null;
+export const abortActiveChatStream = (): void => {
+  if (activeChatStreamAbortController) {
+    activeChatStreamAbortController.abort();
+    activeChatStreamAbortController = null;
+  }
+};
+
 export const consumeChatStream = async (
   token: string | null,
   sessionId: string,
@@ -1126,6 +1141,7 @@ export const consumeChatStream = async (
   while (!terminal) {
     traceClientLog(logLevel, "events.fetch.begin", { session_id: sessionId, job_id: jobId, cursor });
     const controller = new AbortController();
+    activeChatStreamAbortController = controller;
     let stallTimer: number | null = null;
     let connectionTimer: number | null = null;
     const resetStallTimer = () => {

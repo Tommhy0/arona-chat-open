@@ -1,0 +1,34 @@
+appId: com.arona.chat.desktop
+productName: Arona Chat
+electronVersion: "45.8.2"
+copyright: Copyright © 2026 Arona Chat Contributors (AGPL-3.0)
+directories:
+  output: ../release
+  buildResources: build
+files:
+  - dist/**/*
+  - package.json
+extraResources:
+  - from: ../frontend/dist
+    to: frontend
+  - from: build/icon.ico
+    to: icon.ico
+asar: true
+win:
+  icon: build/icon.ico
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: portable
+      arch:
+        - x64
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Arona Chat
+  artifactName: Arona-Chat-${version}-win-${arch}-setup.${ext}
+portable:
+  artifactName: Arona-Chat-${version}-win-${arch}-portable.${ext}

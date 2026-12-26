@@ -1,11 +1,50 @@
 import { useEffect, useMemo, useState } from "react";
-import type { ReactNode } from "react";
-import { SYSTEM_PROMPT_TIMEZONE_OPTIONS, type AiProvider, type AiModel, type ChatGenerationSettings, type LogLevel, type ModelOption, type ReasoningEffort, type ServiceTier, type UsageSummary, type UserProfile, type Workspace, type UserLimitsStatus } from "@arona-chat/shared";
+import type { FormEvent, ReactNode } from "react";
+import {
+  SYSTEM_PROMPT_TIMEZONE_OPTIONS,
+  type AiModel,
+  type AiProvider,
+  type AiProviderProtocol,
+  type ChatGenerationSettings,
+  type LogLevel,
+  type ModelOption,
+  type ProviderTestResult,
+  type ReasoningEffort,
+  type ServiceTier,
+  type UsageSummary,
+  type UserLimitsStatus,
+  type UserProfile,
+  type Workspace,
+} from "@arona-chat/shared";
+import {
+  BarChart2,
+  Bot,
+  CheckCircle2,
+  Download,
+  Edit2,
+  Eye,
+  EyeOff,
+  FolderOpen,
+  KeyRound,
+  LogOut,
+  Palette,
+  Plus,
+  RefreshCw,
+  Search,
+  Settings2,
+  ShieldAlert,
+  Sparkles,
+  Trash2,
+  Upload,
+  UserRound,
+  Zap,
+} from "lucide-react";
 import type { AdminUser } from "../store/useStore";
-import { BarChart2, Bot, UserRound, X, Settings2, ShieldCheck, ShieldAlert, Plus, Trash2, Edit2, Search, Palette, FolderOpen, LogOut } from "lucide-react";
-import { BUILD_HASH, BUILD_TIME, ACCOUNT_OR_PROFILE_URL } from "../config";
+import { ACCOUNT_OR_PROFILE_URL, BUILD_HASH, BUILD_TIME, DESKTOP_DATA_DIR, IS_DESKTOP_APP, openDesktopDataDir } from "../config";
+import { PROVIDER_PRESETS, PROVIDER_PROTOCOL_OPTIONS, type ProviderPreset } from "../constants/providerPresets";
+import { BaConfirmDialog, BaDialog } from "./BaDialog";
 
-type SettingsTab = "profile" | "appearance" | "model" | "usage" | "providers" | "users" | "advanced";
+type SettingsTab = "profile" | "appearance" | "model" | "providers" | "users" | "usage" | "advanced";
 
 type ProfileUpdatePayload = {
   username?: string;
@@ -16,6 +55,12 @@ type ProfileUpdatePayload = {
   ethereal_streaming_style?: "typewriter" | "buffered";
   send_shortcut?: "ctrl_enter" | "enter";
   conversation_library_enabled?: boolean;
+};
+
+type UpstreamModelOption = {
+  id: string;
+  name: string;
+  pricing?: { prompt?: number; input?: number; completion?: number; output?: number };
 };
 
 type SettingsPanelProps = {
@@ -63,34 +108,80 @@ type SettingsPanelProps = {
   limitsEnabled: boolean;
   adminUsers: AdminUser[];
   adminUsersLoading: boolean;
-  onCreateAiProvider: (payload: { name: string; endpoint: string; api_key: string; visibility?: string }) => Promise<void>;
-  onUpdateAiProvider: (id: string, payload: { name?: string; endpoint?: string; api_key?: string; visibility?: string }) => Promise<void>;
+  onCreateAiProvider: (payload: {
+    name: string;
+    endpoint: string;
+    api_key: string;
+    protocol?: AiProviderProtocol;
+    visibility?: string;
+  }) => Promise<void>;
+  onUpdateAiProvider: (
+    id: string,
+    payload: { name?: string; endpoint?: string; api_key?: string; protocol?: AiProviderProtocol; visibility?: string },
+  ) => Promise<void>;
   onDeleteAiProvider: (id: string) => Promise<void>;
-  onCreateAiModel: (payload: { provider_id: string; model_id: string; name: string; input_usd_per_million?: number; output_usd_per_million?: number }) => Promise<void>;
+  onTestAiProvider: (payload: {
+    provider_id?: string;
+    endpoint?: string;
+    api_key?: string;
+    protocol?: AiProviderProtocol;
+  }) => Promise<ProviderTestResult>;
+  onCreateAiModel: (payload: {
+    provider_id: string;
+    model_id: string;
+    name: string;
+    input_usd_per_million?: number;
+    output_usd_per_million?: number;
+  }) => Promise<void>;
   onUpdateAiModel: (id: string, payload: Partial<AiModel>) => Promise<void>;
   onDeleteAiModel: (id: string) => Promise<void>;
-  onFetchUpstreamModels: () => Promise<{ data: { id: string; name: string; pricing?: { prompt?: number; input?: number; completion?: number; output?: number } }[] }>;
+  onFetchUpstreamModels: (providerId?: string) => Promise<{ data: UpstreamModelOption[] }>;
   onRefreshAdminUsers: () => Promise<void>;
-  onUpdateUserPermissions: (userId: string, payload: { can_manage_ai?: boolean; can_view_all_users?: boolean }) => Promise<void>;
-  onUpdateUserBudget: (userId: string, payload: { daily_budget_enabled?: boolean; daily_budget_usd?: number }) => Promise<void>;
+  onUpdateUserPermissions: (
+    userId: string,
+    payload: { can_manage_ai?: boolean; can_view_all_users?: boolean },
+  ) => Promise<void>;
+  onUpdateUserBudget: (
+    userId: string,
+    payload: { daily_budget_enabled?: boolean; daily_budget_usd?: number },
+  ) => Promise<void>;
   onOpenAttachments?: () => void;
   onOpenLibrary?: () => void;
   onLogout?: () => Promise<void>;
 };
 
-const formatUsd = (value: number): string => `$${value.toFixed(6)}`;
+const formatUsd = (value: number): string => `$${Number(value || 0).toFixed(6)}`;
 const getCurrentUtcDate = (): string => new Date().toISOString().slice(0, 10);
-const buildHash = BUILD_HASH;
-const buildTimeRaw = BUILD_TIME;
 const formatBuildTime = (timeRaw: string): string => {
-  if (!timeRaw) {
-    return "unknown";
-  }
+  if (!timeRaw) return "未知";
   const parsed = new Date(timeRaw);
-  const timestamp = parsed.getTime();
-  return Number.isFinite(timestamp) ? parsed.toLocaleString() : timeRaw;
+  return Number.isFinite(parsed.getTime()) ? parsed.toLocaleString("zh-CN") : timeRaw;
 };
-const buildTime = formatBuildTime(buildTimeRaw);
+
+const PROTOCOL_BADGE_LABEL: Record<string, string> = {
+  auto: "自动识别",
+  "openai-chat": "OpenAI Chat",
+  "openai-responses": "Responses API",
+  anthropic: "Anthropic 原生",
+  gemini: "Gemini 原生",
+  "azure-openai": "Azure OpenAI",
+};
+
+const TAB_SUBTITLES: Record<SettingsTab, string> = {
+  profile: "管理个人资料、发送快捷键、时区与工作区",
+  appearance: "切换主题配色、消息边框与几何背景动效",
+  model: "配置默认对话模型、推理强度、预算与联网搜索",
+  providers: "一键预设主流大模型 API 密钥，测试连通性并拉取模型",
+  users: "管理员权限委派、每日限额与全员调用概览",
+  usage: "查看每日配额、Token 消耗与各模型账单明细",
+  advanced: "附件压缩、载荷传输格式、数据校准与系统信息",
+};
+
+type ConfirmActionState =
+  | { kind: "delete-provider"; provider: AiProvider }
+  | { kind: "delete-model"; model: AiModel }
+  | { kind: "sync-usage" }
+  | null;
 
 export const SettingsPanel = ({
   open,
@@ -138,6 +229,7 @@ export const SettingsPanel = ({
   onCreateAiProvider,
   onUpdateAiProvider,
   onDeleteAiProvider,
+  onTestAiProvider,
   onCreateAiModel,
   onUpdateAiModel,
   onDeleteAiModel,
@@ -151,6 +243,7 @@ export const SettingsPanel = ({
 }: SettingsPanelProps) => {
   const [activeTab, setActiveTab] = useState<SettingsTab>("profile");
   const [narrowTabs, setNarrowTabs] = useState(() => window.matchMedia("(max-width: 520px)").matches);
+
   useEffect(() => {
     const query = window.matchMedia("(max-width: 520px)");
     const change = () => setNarrowTabs(query.matches);
@@ -158,7 +251,7 @@ export const SettingsPanel = ({
     return () => query.removeEventListener("change", change);
   }, []);
 
-
+  // Profile & preferences state
   const [username, setUsername] = useState(profile?.username ?? "");
   const [dynamicBackground, setDynamicBackground] = useState(profile?.dynamic_background ?? true);
   const [sendShortcut, setSendShortcut] = useState<"ctrl_enter" | "enter">(profile?.send_shortcut ?? "ctrl_enter");
@@ -169,7 +262,9 @@ export const SettingsPanel = ({
   const [reasoningEffort, setReasoningEffort] = useState<ReasoningEffort>(chatSettings.reasoning_effort);
   const [maxOutputTokens, setMaxOutputTokens] = useState(String(chatSettings.max_output_tokens));
   const [dailyBudgetUsd, setDailyBudgetUsd] = useState(String(chatSettings.daily_budget_usd));
-  const [temporaryDailyBudgetUsd, setTemporaryDailyBudgetUsd] = useState(chatSettings.temporary_daily_budget_usd === null ? "" : String(chatSettings.temporary_daily_budget_usd));
+  const [temporaryDailyBudgetUsd, setTemporaryDailyBudgetUsd] = useState(
+    chatSettings.temporary_daily_budget_usd === null ? "" : String(chatSettings.temporary_daily_budget_usd),
+  );
   const [dailyBudgetEnabled, setDailyBudgetEnabled] = useState(chatSettings.daily_budget_enabled ?? true);
   const [webSearchEnabled, setWebSearchEnabled] = useState(chatSettings.web_search_enabled);
   const [webSearchMaxResults, setWebSearchMaxResults] = useState(String(chatSettings.web_search_max_results));
@@ -182,13 +277,43 @@ export const SettingsPanel = ({
   const [timezoneOption, setTimezoneOption] = useState(systemPromptTimezone);
   const [showArchivedOption, setShowArchivedOption] = useState(showArchivedSessions);
   const [newWorkspaceName, setNewWorkspaceName] = useState("");
+  const [renameWsTarget, setRenameWsTarget] = useState<Workspace | null>(null);
+  const [renameWsInput, setRenameWsInput] = useState("");
 
-  const [providerForm, setProviderForm] = useState<{ name: string; endpoint: string; api_key: string; visibility?: string }>({ name: "", endpoint: "", api_key: "" });
-  const [editingProviderId, setProviderId] = useState<string | null>(null);
+  // Provider & Model state
+  const [activePresetId, setActivePresetId] = useState<string | null>(null);
+  const [providerForm, setProviderForm] = useState<{
+    name: string;
+    endpoint: string;
+    api_key: string;
+    protocol: AiProviderProtocol;
+    visibility: string;
+  }>({ name: "", endpoint: "", api_key: "", protocol: "auto", visibility: "private" });
+  const [showAddApiKey, setShowAddApiKey] = useState(false);
+  const [testingAddProvider, setTestingAddProvider] = useState(false);
+  const [addTestResult, setAddTestResult] = useState<ProviderTestResult | null>(null);
+  const [savingProvider, setSavingProvider] = useState(false);
+
+  const [editingProviderId, setEditingProviderId] = useState<string | null>(null);
+  const [editProviderForm, setEditProviderForm] = useState<{
+    name: string;
+    endpoint: string;
+    api_key: string;
+    protocol: AiProviderProtocol;
+    visibility: string;
+  }>({ name: "", endpoint: "", api_key: "", protocol: "auto", visibility: "private" });
+  const [showEditApiKey, setShowEditApiKey] = useState(false);
+
+  const [providerTestResults, setProviderTestResults] = useState<Record<string, ProviderTestResult>>({});
+  const [testingProviderId, setTestingProviderId] = useState<string | null>(null);
+
   const [modelForm, setModelForm] = useState({ provider_id: "", model_id: "", name: "", input: "0", output: "0" });
-  const [upstreamModels, setUpstreamModels] = useState<{ id: string; name: string; pricing?: { prompt?: number; input?: number; completion?: number; output?: number } }[]>([]);
-  const [modelSearch, setUpstreamSearch] = useState("");
-  const [isQuickAdd, setIsQuickAdd] = useState(false);
+  const [upstreamModels, setUpstreamModels] = useState<UpstreamModelOption[]>([]);
+  const [upstreamLoading, setUpstreamLoading] = useState(false);
+  const [upstreamError, setUpstreamError] = useState<string | null>(null);
+  const [modelSearch, setModelSearch] = useState("");
+  const [confirmAction, setConfirmAction] = useState<ConfirmActionState>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
 
   useEffect(() => {
     setUsername(profile?.username ?? "");
@@ -210,7 +335,9 @@ export const SettingsPanel = ({
     setReasoningEffort(chatSettings.reasoning_effort);
     setMaxOutputTokens(String(chatSettings.max_output_tokens));
     setDailyBudgetUsd(String(chatSettings.daily_budget_usd));
-    setTemporaryDailyBudgetUsd(chatSettings.temporary_daily_budget_usd === null ? "" : String(chatSettings.temporary_daily_budget_usd));
+    setTemporaryDailyBudgetUsd(
+      chatSettings.temporary_daily_budget_usd === null ? "" : String(chatSettings.temporary_daily_budget_usd),
+    );
     setDailyBudgetEnabled(chatSettings.daily_budget_enabled ?? true);
     setWebSearchEnabled(chatSettings.web_search_enabled);
     setWebSearchMaxResults(String(chatSettings.web_search_max_results));
@@ -239,18 +366,40 @@ export const SettingsPanel = ({
     }
   }, [activeTab, isAdmin, onRefreshAdminUsers]);
 
-  // Handle escape key to close provider editing modal
+  const editableProviders = useMemo(
+    () => aiProviders.filter((p) => (p.is_built_in ? false : canManageAi || p.owner_id === instanceId)),
+    [aiProviders, canManageAi, instanceId],
+  );
+
+  // Auto-select first editable provider if modelForm.provider_id is empty
   useEffect(() => {
-    if (!editingProviderId) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        setProviderId(null);
-        setProviderForm({ name: "", endpoint: "", api_key: "" });
-      }
-    };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [editingProviderId]);
+    if (!modelForm.provider_id && editableProviders.length > 0) {
+      setModelForm((prev) => ({ ...prev, provider_id: editableProviders[0].id }));
+    }
+  }, [editableProviders, modelForm.provider_id]);
+
+  const activePreset = useMemo<ProviderPreset | null>(
+    () => PROVIDER_PRESETS.find((item) => item.id === activePresetId) ?? null,
+    [activePresetId],
+  );
+
+  const selectedProviderForModel = useMemo(
+    () => aiProviders.find((p) => p.id === modelForm.provider_id) ?? null,
+    [aiProviders, modelForm.provider_id],
+  );
+
+  const matchedSampleModels = useMemo(() => {
+    if (selectedProviderForModel) {
+      const ep = selectedProviderForModel.endpoint.toLowerCase();
+      const matched = PROVIDER_PRESETS.find(
+        (preset) =>
+          ep.includes(new URL(preset.endpoint.replace("YOUR_RESOURCE", "x")).hostname.split(".").slice(-2).join(".")) ||
+          selectedProviderForModel.name.toLowerCase().includes(preset.id),
+      );
+      if (matched) return matched.sampleModels;
+    }
+    return activePreset?.sampleModels ?? [];
+  }, [selectedProviderForModel, activePreset]);
 
   const sortedModels = useMemo(() => {
     const current = models.find((item) => item.id === model);
@@ -262,1471 +411,1911 @@ export const SettingsPanel = ({
     if (sortedModels.some((item) => item.id === titleModelOption)) {
       return sortedModels;
     }
-    return [
-      {
-        id: titleModelOption,
-        name: titleModelOption,
-        pricing: null,
-      },
-      ...sortedModels,
-    ];
+    return [{ id: titleModelOption, name: titleModelOption, pricing: null }, ...sortedModels];
   }, [sortedModels, titleModelOption]);
+
+  const filteredUpstreamModels = useMemo(() => {
+    const q = modelSearch.trim().toLowerCase();
+    if (!q) return upstreamModels.slice(0, 80);
+    return upstreamModels
+      .filter((m) => (m.id || "").toLowerCase().includes(q) || (m.name || "").toLowerCase().includes(q))
+      .slice(0, 80);
+  }, [upstreamModels, modelSearch]);
 
   const usageDate = dailyUsageDate ?? getCurrentUtcDate();
   const temporaryDailyBudgetActive = chatSettings.temporary_daily_budget_usd !== null;
-  const usageBudgetUsd = Number(temporaryDailyBudgetActive ? chatSettings.temporary_daily_budget_usd : (chatSettings.daily_budget_usd ?? 0));
+  const usageBudgetUsd = Number(
+    temporaryDailyBudgetActive ? chatSettings.temporary_daily_budget_usd : (chatSettings.daily_budget_usd ?? 0),
+  );
   const usageSpentUsd = Number(dailyUsage?.total_cost_usd ?? 0);
   const usageRemainingUsd = Math.max(0, usageBudgetUsd - usageSpentUsd);
-  const usageProgressRatio = usageBudgetUsd > 0 ? Math.min(1, usageSpentUsd / usageBudgetUsd) : 0;
-  const usageProgressPercent = Math.min(100, Math.max(0, Number((usageProgressRatio * 100).toFixed(1))));
+  const usageProgressPercent =
+    usageBudgetUsd > 0 ? Math.min(100, Math.max(0, Number(((usageSpentUsd / usageBudgetUsd) * 100).toFixed(1)))) : 0;
   const usageRows = usage?.by_model ?? [];
 
-  if (!open) {
-    return null;
-  }
-
-  const TABS: { id: SettingsTab; label: string; icon: ReactNode }[] = [
-    { id: "profile", label: "Profile", icon: <UserRound size={15} /> },
-    { id: "appearance", label: "Appearance", icon: <Palette size={15} /> },
-    { id: "model", label: "Model & Chat", icon: <Bot size={15} /> },
-    { id: "providers", label: "Providers", icon: <ShieldCheck size={15} /> },
-    ...(isAdmin ? [{ id: "users" as SettingsTab, label: "Users", icon: <ShieldAlert size={15} /> }] : []),
-    { id: "usage", label: "Usage", icon: <BarChart2 size={15} /> },
-    { id: "advanced", label: "Advanced", icon: <Settings2 size={15} /> },
+  const tabs: Array<{ id: SettingsTab; label: string; icon: ReactNode }> = [
+    { id: "profile", label: "资料与空间", icon: <UserRound size={16} aria-hidden="true" /> },
+    { id: "appearance", label: "界面外观", icon: <Palette size={16} aria-hidden="true" /> },
+    { id: "model", label: "模型与生成", icon: <Bot size={16} aria-hidden="true" /> },
+    { id: "providers", label: "API 与厂商", icon: <KeyRound size={16} aria-hidden="true" /> },
+    ...(isAdmin ? [{ id: "users" as SettingsTab, label: "用户管理", icon: <ShieldAlert size={16} aria-hidden="true" /> }] : []),
+    { id: "usage", label: "用量统计", icon: <BarChart2 size={16} aria-hidden="true" /> },
+    { id: "advanced", label: "高级与数据", icon: <Settings2 size={16} aria-hidden="true" /> },
   ];
 
+  const applyPreset = (preset: ProviderPreset) => {
+    setActivePresetId(preset.id);
+    setProviderForm((prev) => ({
+      ...prev,
+      name: preset.name,
+      endpoint: preset.endpoint,
+      protocol: preset.protocol,
+    }));
+    setAddTestResult(null);
+  };
+
+  const isLoopbackEndpoint = (endpoint: string): boolean => {
+    try {
+      const u = new URL(endpoint.trim());
+      return u.hostname === "127.0.0.1" || u.hostname === "localhost" || u.hostname === "[::1]";
+    } catch {
+      return false;
+    }
+  };
+
+  const canKeylessProvider = IS_DESKTOP_APP && isLoopbackEndpoint(providerForm.endpoint);
+
+  const handleTestAddForm = async () => {
+    if (!providerForm.endpoint.trim() || (!providerForm.api_key.trim() && !canKeylessProvider)) return;
+    setTestingAddProvider(true);
+    setAddTestResult(null);
+    try {
+      const result = await onTestAiProvider({
+        endpoint: providerForm.endpoint.trim(),
+        api_key: providerForm.api_key.trim(),
+        protocol: providerForm.protocol,
+      });
+      setAddTestResult(result);
+      if (result.models && result.models.length > 0) {
+        setUpstreamModels(result.models);
+      }
+    } catch (error) {
+      setAddTestResult({
+        ok: false,
+        protocol: providerForm.protocol === "auto" ? "openai-chat" : providerForm.protocol,
+        resolved_endpoint: providerForm.endpoint.trim(),
+        error: error instanceof Error ? error.message : "测试连接失败。",
+      });
+    } finally {
+      setTestingAddProvider(false);
+    }
+  };
+
+  const handleTestSavedProvider = async (provider: AiProvider) => {
+    setTestingProviderId(provider.id);
+    try {
+      const result = await onTestAiProvider({ provider_id: provider.id });
+      setProviderTestResults((prev) => ({ ...prev, [provider.id]: result }));
+      if (result.models && result.models.length > 0) {
+        setUpstreamModels(result.models);
+      }
+    } catch (error) {
+      setProviderTestResults((prev) => ({
+        ...prev,
+        [provider.id]: {
+          ok: false,
+          protocol: provider.protocol && provider.protocol !== "auto" ? provider.protocol : "openai-chat",
+          resolved_endpoint: provider.endpoint,
+          error: error instanceof Error ? error.message : "连接失败。",
+        },
+      }));
+    } finally {
+      setTestingProviderId((curr) => (curr === provider.id ? null : curr));
+    }
+  };
+
+  const handleFetchModelsForProvider = async (providerId?: string) => {
+    if (providerId) {
+      setModelForm((prev) => ({ ...prev, provider_id: providerId }));
+    }
+    setUpstreamLoading(true);
+    setUpstreamError(null);
+    try {
+      const res = await onFetchUpstreamModels(providerId || modelForm.provider_id || undefined);
+      setUpstreamModels(res.data || []);
+      if (!res.data || res.data.length === 0) {
+        setUpstreamError("该接口未返回模型列表，可点击下方常用模型快捷填入或手动填写模型 ID。");
+      }
+    } catch (error) {
+      setUpstreamError(error instanceof Error ? error.message : "拉取模型列表失败。");
+    } finally {
+      setUpstreamLoading(false);
+    }
+  };
+
+  const handleRenameWorkspaceSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!renameWsTarget) return;
+    const next = renameWsInput.trim();
+    if (!next || next === renameWsTarget.name) {
+      setRenameWsTarget(null);
+      return;
+    }
+    await onRenameWorkspace(renameWsTarget.id, next);
+    setRenameWsTarget(null);
+  };
+
+  const currentTheme = profile?.theme || "ethereal-light";
+  const buildTimeText = formatBuildTime(BUILD_TIME);
+  const backendTimeText = formatBuildTime(backendBuildTime?.trim() || "");
+
   return (
-    <div className="ba-modal-backdrop ba-panel-backdrop" role="presentation" onClick={onClose}>
-      <section className="ba-panel-modal ba-settings-panel relative" role="dialog" aria-modal="true" aria-label="Settings" onClick={(event) => event.stopPropagation()}>
-        <header className="ba-settings-header">
-          <div>
-            <p>Settings</p>
-            <span>
-              {activeTab === "profile" && "Manage your profile and workspaces"}
-              {activeTab === "appearance" && "Customize theme and visual effects"}
-              {activeTab === "model" && "Model selection and generation settings"}
-              {activeTab === "usage" && "Budget tracking and usage analytics"}
-              {activeTab === "advanced" && "System maintenance and advanced tools"}
-            </span>
-          </div>
-          <button type="button" onClick={onClose} aria-label="Close settings">
-            <X size={18} />
-          </button>
-        </header>
-
-        <div className="next-settings-layout">
-        <nav className="ba-settings-tabs" aria-label="Settings categories" role="tablist" aria-orientation={narrowTabs ? "horizontal" : "vertical"}
-          onKeyDown={(event) => {
-            const narrow = narrowTabs;
-            const previous = narrow ? "ArrowLeft" : "ArrowUp";
-            const next = narrow ? "ArrowRight" : "ArrowDown";
-            if (![previous, next, "Home", "End"].includes(event.key)) return;
-            event.preventDefault();
-            const index = TABS.findIndex(tab => tab.id === activeTab);
-            const target = event.key === "Home" ? 0 : event.key === "End" ? TABS.length - 1 : (index + (event.key === previous ? -1 : 1) + TABS.length) % TABS.length;
-            setActiveTab(TABS[target].id);
-            const button = event.currentTarget.querySelector<HTMLButtonElement>('[id="next-settings-' + TABS[target].id + '"]');
-            button?.focus(); button?.scrollIntoView({block:"nearest", inline:"nearest"});
-          }}>
-          {TABS.map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={activeTab === tab.id}
-              id={`next-settings-${tab.id}`}
-              aria-controls="next-settings-panel"
-              tabIndex={activeTab === tab.id ? 0 : -1}
-              className={`ba-settings-tab${activeTab === tab.id ? " is-active" : ""}`}
-              onClick={() => setActiveTab(tab.id)}
-            >
-              {tab.icon}
-              {tab.label}
+    <>
+      <BaDialog
+        open={open}
+        wide
+        className="arona-settings-dialog"
+        title="设置"
+        subtitle={TAB_SUBTITLES[activeTab]}
+        closeLabel="关闭设置"
+        onClose={onClose}
+        footer={
+          <>
+            <div className="arona-settings-build">
+              <span>前端 {BUILD_HASH} · {buildTimeText}</span>
+              <span>后端 {backendBuildHash?.trim() || "preview"} · {backendTimeText}</span>
+            </div>
+            <button type="button" className="ba-button ba-button--accent" onClick={onClose}>
+              完成
             </button>
-          ))}
-          <span className="next-settings-motifs" aria-hidden="true">△ × ＋ ○</span>
-        </nav>
-        <div className="ba-settings-content" id="next-settings-panel" role="tabpanel" aria-labelledby={`next-settings-${activeTab}`} tabIndex={0}>
-
-          {activeTab === "appearance" && (
-            <article className="ba-settings-card">
-              <h3>
-                <Palette size={16} />
-                Appearance
-              </h3>
-
-              <div className="ba-settings-group mb-6">
-                <span className="ba-settings-field mb-2 block">Theme</span>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  <div className="theme-standard">
-                    <button
-                      type="button"
-                      className={`theme-preview-card standard rounded-xl p-3 bg-[#edf5ff] cursor-pointer text-center transition-all duration-200 border-2 w-full ${profile?.theme === "standard" ? "border-[var(--ba-primary)] is-active" : "border-transparent"}`}
-                      onClick={() => void onSaveProfile({ theme: "standard" })}
-                    >
-                      <div className="theme-preview-visual next-theme-geometric h-20 rounded-md mb-2 flex flex-col justify-end p-1 relative overflow-hidden">
-                        <div className="absolute inset-0 bg-white/20" />
-                        <div className="relative h-3 bg-white/80 rounded-sm mb-1" />
-                        <div className="relative w-3/5 h-3 bg-[#8edfff] rounded-sm self-end" />
-                      </div>
-                      <span className="text-[0.85rem] font-bold text-[var(--ba-text)]">BA Next Classic</span>
-                      <p className="text-[0.7rem] text-[var(--ba-muted)] mt-0.5">Classic chat bubbles</p>
-                    </button>
-                  </div>
-                  <div className="theme-ethereal-light">
-                    <button
-                      type="button"
-                      className={`theme-preview-card ethereal-light rounded-xl p-3 bg-[var(--arona-bg)] cursor-pointer text-center transition-all duration-200 border-2 w-full ${profile?.theme === "ethereal-light" || (!profile?.theme && profile?.theme !== "ethereal-dark" && profile?.theme !== "standard") ? "border-[var(--arona-accent-primary)] is-active" : "border-transparent"}`}
-                      onClick={() => void onSaveProfile({ theme: "ethereal-light" })}
-                    >
-                      <div className="theme-preview-visual h-20 bg-gradient-to-br from-[var(--arona-bg)] to-[var(--arona-subtle)] rounded-md mb-2 border border-[var(--arona-border-soft)] flex flex-col justify-end p-1">
-                        <div className="h-3 bg-white border border-[var(--arona-border-soft)] rounded-sm mb-1" />
-                        <div className="w-[70%] h-3 bg-white border border-[var(--arona-border-soft)] rounded-full self-center shadow-[0_2px_4px_rgba(0,0,0,0.05)]" />
-                      </div>
-                      <span className="text-[0.85rem] font-bold text-[var(--arona-text-p)]">Ethereal Light</span>
-                      <p className="text-[0.7rem] text-[var(--arona-text-t)] mt-0.5">BA Next · Clean messages</p>
-                    </button>
-                  </div>
-                  <div className="theme-ethereal-dark">
-                    <button
-                      type="button"
-                      className={`theme-preview-card ethereal-dark rounded-xl p-3 bg-[var(--arona-bg)] cursor-pointer text-center transition-all duration-200 border-2 w-full ${profile?.theme === "ethereal-dark" ? "border-[var(--arona-accent-primary)] is-active shadow-[0_0_12px_rgba(255,67,200,0.25)]" : "border-transparent"}`}
-                      onClick={() => void onSaveProfile({ theme: "ethereal-dark" })}
-                    >
-                      <div className="theme-preview-visual h-20 bg-gradient-to-br from-[var(--arona-bg)] to-[var(--arona-surface)] rounded-md mb-2 border border-[var(--arona-border-soft)] flex flex-col justify-end p-1">
-                        <div className="h-3 bg-[var(--arona-surface)] border border-[var(--arona-border-soft)] rounded-sm mb-1" />
-                        <div className="w-[70%] h-3 bg-[var(--arona-surface)] border border-[var(--arona-border-soft)] rounded-full self-center shadow-[0_2px_4px_rgba(0,0,0,0.3)]" />
-                      </div>
-                      <span className="text-[0.85rem] font-bold text-[var(--arona-text-p)]">Ethereal Dark</span>
-                      <p className="text-[0.7rem] text-[var(--arona-text-s)] mt-0.5">BA Next · Night palette</p>
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              {(profile?.theme === "ethereal-light" || profile?.theme === "ethereal-dark") && (
-                <>
-                  <div className="ba-settings-field mb-6">
-                    <span>Arona Message Style</span>
-                    <select
-                      value={profile?.arona_bubble_style || "none"}
-                      onChange={(e) => onSaveProfile({ arona_bubble_style: e.target.value as "none" | "border" })}
-                    >
-                      <option value="none">No bubble (Clean)</option>
-                      <option value="border">Visible bubble border</option>
-                    </select>
-                    <small className="text-[var(--arona-text-s)]">Adjust how Arona's messages appear in the Ethereal theme.</small>
-                  </div>
-
-                  <div className="ba-settings-field mb-6">
-                    <span>Streaming Style</span>
-                    <select
-                      value={profile?.ethereal_streaming_style || "typewriter"}
-                      onChange={(e) => onSaveProfile({ ethereal_streaming_style: e.target.value as "typewriter" | "buffered" })}
-                    >
-                      <option value="buffered">Buffered Gradient (Modern)</option>
-                      <option value="typewriter">Typewriter (Classic)</option>
-                    </select>
-                    <small className="text-[var(--arona-text-s)]">Choose between smooth buffered display or character-by-character typewriter effect.</small>
-                  </div>
-                </>
-              )}
-
-              <label className="ba-toggle-field">
-                <input
-                  type="checkbox"
-                  checked={dynamicBackground}
-                  onChange={(event) => {
-                    const next = event.target.checked;
-                    setDynamicBackground(next);
-                    void onSaveProfile({ dynamic_background: next });
-                  }}
-                />
-                <span>Dynamic background effects</span>
-              </label>
-              <small className="block text-[var(--arona-text-s)] text-[0.75rem] -mt-1 mb-4">
-                Animates the two geometric light layers. Grid and text remain stable.
-              </small>
-            </article>
-          )}
-
-          {activeTab === "profile" && (
-            <article className="ba-settings-card">
-              <h3>
-                <UserRound size={16} />
-                Profile
-              </h3>
-              <div className="ba-profile-row">
-                <img src={profile?.avatar_url || "/ba/arona-logo.jpg"} alt="avatar" />
-                <div className="ba-profile-actions">
-                  <label className="ba-file-upload">
-                    <input
-                      type="file"
-                      accept="image/*"
-                      onChange={(event) => {
-                        const file = event.target.files?.[0];
-                        if (file) {
-                          void onUploadAvatar(file);
-                        }
-                        event.currentTarget.value = "";
-                      }}
-                    />
-                    <span>Upload Avatar</span>
-                  </label>
-                  {ACCOUNT_OR_PROFILE_URL && (
-                    <a
-                      href={ACCOUNT_OR_PROFILE_URL}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="ba-settings-action-link"
-                    >
-                      Yearcakes Account
-                    </a>
-                  )}
-                </div>
-              </div>
-
-              <label className="ba-settings-field">
-                <span>Username</span>
-                <input
-                  value={username}
-                  onChange={(event) => setUsername(event.target.value)}
-                  onBlur={() => {
-                    const trimmed = username.trim();
-                    setUsername(trimmed);
-                    if (trimmed !== (profile?.username ?? "")) {
-                      void onSaveProfile({ username: trimmed });
-                    }
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.currentTarget.blur();
-                    }
-                  }}
-                  maxLength={40}
-                />
-              </label>
-
-              <label className="ba-settings-field">
-                <span>Keyboard send shortcut</span>
-                <select
-                  value={sendShortcut}
-                  onChange={(event) => {
-                    const val = event.target.value as "ctrl_enter" | "enter";
-                    setSendShortcut(val);
-                    void onSaveProfile({ send_shortcut: val });
-                  }}
-                >
-                  <option value="ctrl_enter">Ctrl/⌘ + Enter to send</option>
-                  <option value="enter">Enter to send</option>
-                </select>
-              </label>
-
-              <label className="ba-toggle-field">
-                <input
-                  type="checkbox"
-                  checked={conversationLibraryEnabled}
-                  onChange={(event) => {
-                    const val = event.target.checked;
-                    setConversationLibraryEnabled(val);
-                    void onSaveProfile({ conversation_library_enabled: val });
-                  }}
-                />
-                <span>Enable Library in conversation</span>
-              </label>
-
-              <hr className="ba-settings-divider" />
-
-              <label className="ba-settings-field">
-                <span>System Prompt Timezone</span>
-                <select
-                  value={timezoneOption}
-                  onChange={(event) => {
-                    const val = event.target.value;
-                    setTimezoneOption(val);
-                    void onSetSystemPromptTimezone(val);
-                  }}
-                >
-                  {SYSTEM_PROMPT_TIMEZONE_OPTIONS.map((item) => (
-                    <option key={item.value} value={item.value}>
-                      {item.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <hr className="ba-settings-divider" />
-
-              <label className="ba-toggle-field">
-                <input
-                  type="checkbox"
-                  checked={showArchivedOption}
-                  onChange={(event) => {
-                    const val = event.target.checked;
-                    setShowArchivedOption(val);
-                    void onSetShowArchivedSessions(val);
-                  }}
-                />
-                <span>Show archived conversations</span>
-              </label>
-
-              <hr className="ba-settings-divider" />
-
-              <label className="ba-settings-field">
-                <span>New Workspace</span>
-                <input
-                  value={newWorkspaceName}
-                  onChange={(event) => setNewWorkspaceName(event.target.value)}
-                  placeholder="e.g. Work, Study, Side Project"
-                  maxLength={60}
-                />
-              </label>
+          </>
+        }
+      >
+        <div className="ba-options arona-options">
+          <nav
+            className="ba-options-nav"
+            aria-label="设置分类"
+            role="tablist"
+            aria-orientation={narrowTabs ? "horizontal" : "vertical"}
+            onKeyDown={(event) => {
+              const previous = narrowTabs ? "ArrowLeft" : "ArrowUp";
+              const next = narrowTabs ? "ArrowRight" : "ArrowDown";
+              if (![previous, next, "Home", "End"].includes(event.key)) return;
+              event.preventDefault();
+              const index = tabs.findIndex((tab) => tab.id === activeTab);
+              const target =
+                event.key === "Home"
+                  ? 0
+                  : event.key === "End"
+                    ? tabs.length - 1
+                    : (index + (event.key === previous ? -1 : 1) + tabs.length) % tabs.length;
+              setActiveTab(tabs[target].id);
+              const button = event.currentTarget.querySelector<HTMLButtonElement>(`#ba-settings-tab-${tabs[target].id}`);
+              button?.focus();
+              button?.scrollIntoView({ block: "nearest", inline: "nearest" });
+            }}
+          >
+            {tabs.map((tab) => (
               <button
+                key={tab.id}
                 type="button"
-                className="ba-settings-action"
-                disabled={loading || newWorkspaceName.trim().length === 0}
-                onClick={() => {
-                  void onCreateWorkspace(newWorkspaceName.trim());
-                  setNewWorkspaceName("");
-                }}
+                role="tab"
+                id={`ba-settings-tab-${tab.id}`}
+                aria-selected={activeTab === tab.id}
+                aria-controls="ba-settings-panel"
+                tabIndex={activeTab === tab.id ? 0 : -1}
+                className="ba-options-tab"
+                onClick={() => setActiveTab(tab.id)}
               >
-                Create Workspace
+                {tab.icon}
+                <span>{tab.label}</span>
               </button>
+            ))}
+            <svg className="ba-motifs" viewBox="0 0 88 18" aria-hidden="true" focusable="false">
+              <use href="/ba-next/navigation.svg#motifs" />
+            </svg>
+          </nav>
 
-              <div className="ba-passkey-list">
-                {workspaces.length === 0 ? <p className="ba-muted-text">No workspaces yet.</p> : null}
-                {workspaces.map((workspace) => {
-                  const isActive = workspace.id === activeWorkspaceId;
-                  const isArchived = Boolean(workspace.archived_at);
-                  return (
-                    <div key={workspace.id} className="ba-passkey-item">
-                      <div>
-                        <strong>{workspace.name}</strong>
-                        <span>{isArchived ? "Archived" : isActive ? "Active" : "Available"}</span>
-                      </div>
-                      <div className="ba-passkey-item-actions">
-                        {!isArchived ? (
-                          <button type="button" disabled={isActive} onClick={() => void onActivateWorkspace(workspace.id)}>
-                            Activate
-                          </button>
-                        ) : (
-                          <button type="button" onClick={() => void onArchiveWorkspace(workspace.id, false)}>
-                            Enable
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const nextName = window.prompt("Rename workspace", workspace.name)?.trim();
-                            if (!nextName || nextName === workspace.name) {
-                              return;
-                            }
-                            void onRenameWorkspace(workspace.id, nextName);
-                          }}
-                        >
-                          Rename
-                        </button>
-                        {!isArchived ? (
-                          <button type="button" disabled={isActive} onClick={() => void onArchiveWorkspace(workspace.id, true)}>
-                            Archive
-                          </button>
+          <div
+            className="ba-options-pane"
+            id="ba-settings-panel"
+            role="tabpanel"
+            aria-labelledby={`ba-settings-tab-${activeTab}`}
+            tabIndex={0}
+          >
+            <div className="ba-options-panel">
+              {/* ───────── PROFILE & WORKSPACES ───────── */}
+              {activeTab === "profile" && (
+                <>
+                  <section className="ba-option-group">
+                    <h3 className="ba-option-title">老师资料</h3>
+                    <div className="arona-profile-row">
+                      <img
+                        src={profile?.avatar_url || "/ba/arona-logo.jpg"}
+                        alt="用户头像"
+                        className="arona-profile-avatar"
+                      />
+                      <div className="arona-profile-actions">
+                        <label className="ba-button ba-button--secondary ba-button--flat ba-button--sm arona-upload-btn">
+                          <input
+                            type="file"
+                            className="arona-sr-only"
+                            accept="image/*"
+                            onChange={(event) => {
+                              const file = event.target.files?.[0];
+                              if (file) void onUploadAvatar(file);
+                              event.currentTarget.value = "";
+                            }}
+                          />
+                          <Upload size={14} aria-hidden="true" />
+                          <span>更换头像</span>
+                        </label>
+                        {ACCOUNT_OR_PROFILE_URL ? (
+                          <a
+                            href={ACCOUNT_OR_PROFILE_URL}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="ba-button ba-button--white ba-button--flat ba-button--sm"
+                          >
+                            账号主页
+                          </a>
                         ) : null}
                       </div>
                     </div>
-                  );
-                })}
-              </div>
-            </article>
-          )}
 
+                    <label className="ba-field">
+                      <span>称呼 / 昵称</span>
+                      <input
+                        className="ba-input"
+                        value={username}
+                        placeholder="留空或填「老师」时保持默认称呼"
+                        onChange={(event) => setUsername(event.target.value)}
+                        onBlur={() => {
+                          const trimmed = username.trim();
+                          setUsername(trimmed);
+                          if (trimmed !== (profile?.username ?? "")) {
+                            void onSaveProfile({ username: trimmed });
+                          }
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") e.currentTarget.blur();
+                        }}
+                        maxLength={40}
+                      />
+                    </label>
+                    <p className="ba-help">
+                      填写个性化昵称后，阿罗娜与普拉娜会在适当场合参考你的称呼；保持默认「Sensei / 老师」则按原版称呼「老师」。
+                    </p>
+                  </section>
 
-          {activeTab === "users" && isAdmin && (
-            <article className="ba-settings-card">
-              <h3>
-                <ShieldAlert size={16} />
-                User Management
-              </h3>
-              <p className="text-[0.8rem] text-[var(--arona-text-s,#666)] mb-3">
-                Admins can delegate limited permissions. Only admins can manage users; no delegated role can grant or revoke admin.
-              </p>
-              <div className="ba-usage-table ba-providers-models-table max-h-[400px] overflow-y-auto">
-                <table className="text-[0.85rem]">
-                  <thead>
-                    <tr>
-                      <th>User</th>
-                      <th>Manage AI</th>
-                      <th>View All Users</th>
-                      <th>Budget</th>
-                      <th>Limit (USD)</th>
-                      <th>Requests</th>
-                      <th>Cost</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {adminUsers.length === 0 ? (
-                      <tr><td colSpan={7} className="ba-usage-empty">{adminUsersLoading ? "Loading users..." : "No users found."}</td></tr>
-                    ) : (
-                      adminUsers.map((u) => (
-                        <tr key={u.user_id} className={u.is_admin ? "font-semibold" : ""}>
-                          <td>
-                            <div>{u.username}</div>
-                            <div className="text-[0.7rem] text-[var(--arona-text-t,#888)]">
-                              {u.is_admin ? "Admin (superuser)" : (u.email || u.user_id)}
-                            </div>
-                          </td>
-                          <td>
-                            <input
-                              type="checkbox"
-                              disabled={u.is_admin}
-                              checked={u.can_manage_ai}
-                              onChange={(e) => void onUpdateUserPermissions(u.user_id, { can_manage_ai: e.target.checked })}
-                            />
-                          </td>
-                          <td>
-                            <input
-                              type="checkbox"
-                              disabled={u.is_admin}
-                              checked={u.can_view_all_users}
-                              onChange={(e) => void onUpdateUserPermissions(u.user_id, { can_view_all_users: e.target.checked })}
-                            />
-                          </td>
-                          <td>
-                            <input
-                              type="checkbox"
-                              checked={u.daily_budget_enabled ?? true}
-                              onChange={(e) => void onUpdateUserBudget(u.user_id, { daily_budget_enabled: e.target.checked })}
-                            />
-                          </td>
-                          <td>
-                            <input
-                              type="number"
-                              min={0.01}
-                              step={0.1}
-                              className="w-20 px-1 py-0.5 text-center text-xs bg-[var(--arona-surface,white)] text-[var(--arona-text-p,black)] border border-[var(--arona-border-soft,rgba(0,0,0,0.2))] rounded focus:outline-none focus:ring-1 focus:ring-pink-400"
-                              defaultValue={u.daily_budget_usd ?? 4}
-                              onBlur={(e) => {
-                                const val = Number(e.target.value);
-                                if (Number.isFinite(val) && val > 0 && val !== u.daily_budget_usd) {
-                                  void onUpdateUserBudget(u.user_id, { daily_budget_usd: val });
-                                }
-                              }}
-                              onKeyDown={(e) => {
-                                if (e.key === "Enter") {
-                                  e.currentTarget.blur();
-                                }
-                              }}
-                            />
-                          </td>
-                          <td>
-                            {u.total_requests}
-                            {u.total_self_added_requests > 0 ? (
-                              <span className="text-[0.7rem] text-[var(--arona-text-t,#888)]"> ({u.total_self_added_requests} from self-added)</span>
-                            ) : null}
-                          </td>
-                          <td>
-                            ${u.total_cost_usd.toFixed(4)}
-                            {u.total_self_added_cost_usd > 0 ? (
-                              <span className="text-[0.7rem] text-[var(--arona-text-t,#888)]"> (${u.total_self_added_cost_usd.toFixed(4)} from self-added)</span>
-                            ) : null}
-                          </td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </article>
-          )}
-
-          {activeTab === "providers" && (
-            <>
-              {/* Card 1: AI Providers */}
-              <article className="ba-settings-card">
-                <h3>
-                  <ShieldCheck size={16} />
-                  AI Providers
-                </h3>
-
-                {!encryptionKeyReady && (
-                  <div className="ba-alert is-warning mb-4 flex gap-2 items-start p-3 rounded bg-amber-500/10 border border-amber-500/30">
-                    <ShieldAlert size={16} className="text-warning shrink-0 mt-0.5" />
-                    <div className="text-[0.85rem]">
-                      <strong>Security Alert:</strong> Master encryption key is not set in backend.
-                      You cannot add new providers or update existing API keys until <code>AUTH_TOKEN_SECRET</code> is configured.
+                  <section className="ba-option-group">
+                    <h3 className="ba-option-title">交互与时区</h3>
+                    <div className="ba-field">
+                      <span>发送消息快捷键</span>
+                      <div className="ba-option-choices" role="radiogroup" aria-label="发送快捷键">
+                        <label className="ba-radio">
+                          <input
+                            type="radio"
+                            name="send-shortcut"
+                            checked={sendShortcut === "ctrl_enter"}
+                            onChange={() => {
+                              setSendShortcut("ctrl_enter");
+                              void onSaveProfile({ send_shortcut: "ctrl_enter" });
+                            }}
+                          />
+                          <span>Ctrl / ⌘ + Enter 发送（Enter 换行）</span>
+                        </label>
+                        <label className="ba-radio">
+                          <input
+                            type="radio"
+                            name="send-shortcut"
+                            checked={sendShortcut === "enter"}
+                            onChange={() => {
+                              setSendShortcut("enter");
+                              void onSaveProfile({ send_shortcut: "enter" });
+                            }}
+                          />
+                          <span>Enter 发送（Shift + Enter 换行）</span>
+                        </label>
+                      </div>
                     </div>
-                  </div>
-                )}
 
-                <div className="ba-provider-list flex flex-col gap-2.5 mb-5">
-                  {aiProviders.length === 0 ? (
-                    <p className="ba-muted-text text-[0.85rem] py-2">No providers configured yet.</p>
-                  ) : (
-                    aiProviders.map((p) => {
-                      const isOwner = p.owner_id === instanceId;
-                      const canEdit = canManageAi || (isOwner && !p.is_built_in);
-                      const isGlobal = p.visibility === "global" || p.is_built_in;
-                      return (
-                        <div key={p.id} className="ba-passkey-item p-3 rounded-lg border border-[var(--arona-border-soft,rgba(0,0,0,0.08))] bg-[var(--arona-surface,rgba(0,0,0,0.02))]">
-                          <div className="flex-1 min-w-0">
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <strong className="text-[0.9rem] font-semibold">{p.name}</strong>
-                              {p.is_built_in && (
-                                <span className="text-[0.68rem] font-medium px-1.5 py-[2px] bg-blue-500/10 text-blue-600 dark:text-blue-400 rounded-full">
-                                  Built-in
-                                </span>
-                              )}
-                              {!p.is_built_in && (
-                                <span className={`text-[0.68rem] font-medium px-1.5 py-[2px] rounded-full ${
-                                  isGlobal
-                                    ? "bg-purple-500/10 text-purple-600 dark:text-purple-400"
-                                    : "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-                                }`}>
-                                  {isGlobal ? "Shared" : (isOwner ? "Private (you)" : (p.owner_email || "Private"))}
-                                </span>
-                              )}
-                            </div>
-                            <div className="text-[0.75rem] text-[var(--arona-text-s,#666)] truncate mt-0.5 font-mono">{p.endpoint}</div>
-                            <div className="text-[0.72rem] font-mono text-[var(--arona-text-t,#888)] mt-0.5">{p.api_key_masked}</div>
-                          </div>
-                          {!p.is_built_in && canEdit && (
-                            <div className="ba-passkey-item-actions flex items-center gap-1">
-                              {canManageAi && (
+                    <div className="ba-setting-row">
+                      <div className="ba-setting-row__label">
+                        <strong>对话内启用资料库引用</strong>
+                        <small>在输入框回形针菜单中直接附加已上传的常用资料文件。</small>
+                      </div>
+                      <label className="ba-switch">
+                        <input
+                          type="checkbox"
+                          checked={conversationLibraryEnabled}
+                          onChange={(event) => {
+                            const val = event.target.checked;
+                            setConversationLibraryEnabled(val);
+                            void onSaveProfile({ conversation_library_enabled: val });
+                          }}
+                        />
+                      </label>
+                    </div>
+
+                    <div className="ba-setting-row">
+                      <div className="ba-setting-row__label">
+                        <strong>显示已归档会话</strong>
+                        <small>在左侧历史会话列表中包含已归档的旧记录。</small>
+                      </div>
+                      <label className="ba-switch">
+                        <input
+                          type="checkbox"
+                          checked={showArchivedOption}
+                          onChange={(event) => {
+                            const val = event.target.checked;
+                            setShowArchivedOption(val);
+                            void onSetShowArchivedSessions(val);
+                          }}
+                        />
+                      </label>
+                    </div>
+
+                    <label className="ba-field">
+                      <span>系统提示词参考时区</span>
+                      <select
+                        className="ba-input"
+                        value={timezoneOption}
+                        onChange={(event) => {
+                          const val = event.target.value;
+                          setTimezoneOption(val);
+                          void onSetSystemPromptTimezone(val);
+                        }}
+                      >
+                        {SYSTEM_PROMPT_TIMEZONE_OPTIONS.map((item) => (
+                          <option key={item.value} value={item.value}>
+                            {item.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </section>
+
+                  <section className="ba-option-group">
+                    <h3 className="ba-option-title">工作区管理</h3>
+                    <div className="arona-inline-form">
+                      <input
+                        className="ba-input"
+                        value={newWorkspaceName}
+                        onChange={(event) => setNewWorkspaceName(event.target.value)}
+                        placeholder="新建工作区名称，例如：工作、学习、代码"
+                        maxLength={60}
+                      />
+                      <button
+                        type="button"
+                        className="ba-button"
+                        disabled={loading || newWorkspaceName.trim().length === 0}
+                        onClick={() => {
+                          void onCreateWorkspace(newWorkspaceName.trim());
+                          setNewWorkspaceName("");
+                        }}
+                      >
+                        <Plus size={15} aria-hidden="true" />
+                        <span>创建</span>
+                      </button>
+                    </div>
+
+                    {workspaces.length === 0 ? (
+                      <div className="ba-content-empty" style={{ marginTop: "0.75rem" }}>
+                        暂无工作区。
+                      </div>
+                    ) : (
+                      <ul className="ba-content-list">
+                        {workspaces.map((workspace) => {
+                          const isActive = workspace.id === activeWorkspaceId;
+                          const isArchived = Boolean(workspace.archived_at);
+                          return (
+                            <li key={workspace.id} className="ba-content-row ba-content-row--accent arona-compact-row">
+                              <div className="ba-content-row__body">
+                                <h3>{workspace.name}</h3>
+                                <div className="ba-content-row__meta">
+                                  <span className={isActive ? "ba-tag" : "arona-soft-tag"}>
+                                    {isArchived ? "已归档" : isActive ? "当前激活" : "可用"}
+                                  </span>
+                                </div>
+                              </div>
+                              <div className="arona-row-actions">
+                                {!isArchived ? (
+                                  <button
+                                    type="button"
+                                    className="ba-button ba-button--flat ba-button--sm"
+                                    disabled={isActive}
+                                    onClick={() => void onActivateWorkspace(workspace.id)}
+                                  >
+                                    {isActive ? "使用中" : "切换"}
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    className="ba-button ba-button--secondary ba-button--flat ba-button--sm"
+                                    onClick={() => void onArchiveWorkspace(workspace.id, false)}
+                                  >
+                                    恢复
+                                  </button>
+                                )}
                                 <button
                                   type="button"
-                                  className="text-xs px-2 py-1 rounded bg-[var(--arona-surface,rgba(0,0,0,0.05))] hover:bg-[var(--arona-border-soft,rgba(0,0,0,0.1))] transition-colors"
-                                  title={isGlobal ? "Make private" : "Make shared to all users"}
-                                  onClick={() => void onUpdateAiProvider(p.id, { visibility: isGlobal ? "private" : "global" })}
+                                  className="ba-button ba-button--white ba-button--flat ba-button--sm"
+                                  onClick={() => {
+                                    setRenameWsTarget(workspace);
+                                    setRenameWsInput(workspace.name);
+                                  }}
                                 >
-                                  {isGlobal ? "Private" : "Share"}
+                                  重命名
                                 </button>
-                              )}
-                              <button
-                                type="button"
-                                className="p-1.5 rounded hover:bg-[var(--arona-surface,rgba(0,0,0,0.05))] text-[var(--arona-text-s,#666)] transition-colors"
-                                title="Edit Provider"
-                                aria-label={`Edit provider ${p.name}`}
-                                onClick={() => {
-                                  setProviderId(p.id);
-                                  setProviderForm({ name: p.name, endpoint: p.endpoint, api_key: "", visibility: p.visibility || "private" });
-                                }}
-                              >
-                                <Edit2 size={14} />
-                              </button>
-                              <button
-                                type="button"
-                                className="p-1.5 rounded hover:bg-red-500/10 text-red-500 transition-colors"
-                                title="Delete Provider"
-                                aria-label={`Delete provider ${p.name}`}
-                                onClick={() => {
-                                  if (window.confirm(`Delete provider "${p.name}"? Models using this provider must be deleted first.`)) {
-                                    void onDeleteAiProvider(p.id);
-                                  }
-                                }}
-                              >
-                                <Trash2 size={14} />
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })
-                  )}
-                </div>
+                                {!isArchived ? (
+                                  <button
+                                    type="button"
+                                    className="ba-button ba-button--outline ba-button--sm"
+                                    disabled={isActive}
+                                    onClick={() => void onArchiveWorkspace(workspace.id, true)}
+                                  >
+                                    归档
+                                  </button>
+                                ) : null}
+                              </div>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                  </section>
+                </>
+              )}
 
-                {/* Inline Form to Add New Provider */}
-                <div className="ba-settings-group border border-[var(--arona-border-soft,rgba(0,0,0,0.1))] p-3.5 rounded-lg bg-[var(--arona-surface,rgba(0,0,0,0.01))]">
-                  <h4 className="text-[0.85rem] font-semibold mb-2.5">Add Provider</h4>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-2">
-                    <label className="ba-settings-field !m-0">
-                      <span>Name</span>
-                      <input
-                        value={providerForm.name}
-                        onChange={(e) => setProviderForm({ ...providerForm, name: e.target.value })}
-                        placeholder="e.g. OpenRouter / DeepSeek"
-                      />
-                    </label>
-                    <label className="ba-settings-field !m-0">
-                      <span>Endpoint URL</span>
-                      <input
-                        value={providerForm.endpoint}
-                        onChange={(e) => setProviderForm({ ...providerForm, endpoint: e.target.value })}
-                        placeholder="https://api.openai.com/v1/chat/completions"
-                      />
-                    </label>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mb-3">
-                    <label className="ba-settings-field !m-0">
-                      <span>API Key</span>
-                      <input
-                        type="password"
-                        value={providerForm.api_key}
-                        onChange={(e) => setProviderForm({ ...providerForm, api_key: e.target.value })}
-                        placeholder="sk-..."
-                      />
-                    </label>
-                    {canManageAi && (
-                      <label className="ba-settings-field !m-0">
-                        <span>Visibility</span>
+              {/* ───────── APPEARANCE ───────── */}
+              {activeTab === "appearance" && (
+                <>
+                  <section className="ba-option-group">
+                    <h3 className="ba-option-title">界面风格模式</h3>
+                    <div className="arona-theme-grid" role="radiogroup" aria-label="界面风格">
+                      <label className="ba-radio ba-radio--card">
+                        <input
+                          type="radio"
+                          name="ba-theme-mode"
+                          checked={currentTheme === "ethereal-light"}
+                          onChange={() => void onSaveProfile({ theme: "ethereal-light" })}
+                        />
+                        <span className="ba-check__text">
+                          <strong>BA 清爽浅色（推荐）</strong>
+                          <small>官方浅天蓝几何网格底纹与高对比纯白卡片。</small>
+                        </span>
+                      </label>
+                      <label className="ba-radio ba-radio--card">
+                        <input
+                          type="radio"
+                          name="ba-theme-mode"
+                          checked={currentTheme === "standard"}
+                          onChange={() => void onSaveProfile({ theme: "standard" })}
+                        />
+                        <span className="ba-check__text">
+                          <strong>BA 经典消息卡片</strong>
+                          <small>保留天蓝描边与分明气泡层级的经典样式。</small>
+                        </span>
+                      </label>
+                      <label className="ba-radio ba-radio--card">
+                        <input
+                          type="radio"
+                          name="ba-theme-mode"
+                          checked={currentTheme === "ethereal-dark"}
+                          onChange={() => void onSaveProfile({ theme: "ethereal-dark" })}
+                        />
+                        <span className="ba-check__text">
+                          <strong>什亭夜航深蓝</strong>
+                          <small>低眩光深藏青与天蓝配色，夜间阅读更舒适。</small>
+                        </span>
+                      </label>
+                    </div>
+                  </section>
+
+                  <section className="ba-option-group">
+                    <h3 className="ba-option-title">消息样式与动态背景</h3>
+                    <div className="ba-field">
+                      <span>助手消息边框</span>
+                      <div className="ba-option-choices" role="radiogroup" aria-label="助手消息边框">
+                        <label className="ba-radio">
+                          <input
+                            type="radio"
+                            name="bubble-style"
+                            checked={(profile?.arona_bubble_style || "border") === "border"}
+                            onChange={() => void onSaveProfile({ arona_bubble_style: "border" })}
+                          />
+                          <span>显示天蓝左侧边与白色卡片（推荐）</span>
+                        </label>
+                        <label className="ba-radio">
+                          <input
+                            type="radio"
+                            name="bubble-style"
+                            checked={profile?.arona_bubble_style === "none"}
+                            onChange={() => void onSaveProfile({ arona_bubble_style: "none" })}
+                          />
+                          <span>极简无框排布</span>
+                        </label>
+                      </div>
+                    </div>
+
+                    <div className="ba-field">
+                      <span>流式渲染节奏</span>
+                      <div className="ba-option-choices" role="radiogroup" aria-label="流式渲染节奏">
+                        <label className="ba-radio">
+                          <input
+                            type="radio"
+                            name="stream-style"
+                            checked={(profile?.ethereal_streaming_style || "buffered") === "buffered"}
+                            onChange={() => void onSaveProfile({ ethereal_streaming_style: "buffered" })}
+                          />
+                          <span>平滑缓冲（默认）</span>
+                        </label>
+                        <label className="ba-radio">
+                          <input
+                            type="radio"
+                            name="stream-style"
+                            checked={profile?.ethereal_streaming_style === "typewriter"}
+                            onChange={() => void onSaveProfile({ ethereal_streaming_style: "typewriter" })}
+                          />
+                          <span>经典逐字推进</span>
+                        </label>
+                      </div>
+                    </div>
+
+                    <div className="ba-setting-row">
+                      <div className="ba-setting-row__label">
+                        <strong>动态几何背景光层</strong>
+                        <small>仅背景两层斜光以反相节奏缓动，细网格与正文始终保持静止。</small>
+                      </div>
+                      <label className="ba-switch">
+                        <input
+                          type="checkbox"
+                          checked={dynamicBackground}
+                          onChange={(event) => {
+                            const next = event.target.checked;
+                            setDynamicBackground(next);
+                            void onSaveProfile({ dynamic_background: next });
+                          }}
+                        />
+                      </label>
+                    </div>
+                  </section>
+                </>
+              )}
+
+              {/* ───────── MODEL & GENERATION ───────── */}
+              {activeTab === "model" && (
+                <>
+                  <section className="ba-option-group">
+                    <h3 className="ba-option-title">默认模型选择</h3>
+                    <div className="arona-form-grid-2">
+                      <label className="ba-field">
+                        <span>对话模型</span>
                         <select
-                          value={providerForm.visibility || "private"}
-                          onChange={(e) => setProviderForm({ ...providerForm, visibility: e.target.value })}
+                          className="ba-input"
+                          value={model}
+                          onChange={(event) => {
+                            const val = event.target.value;
+                            setModel(val);
+                            void onSetModel(val);
+                          }}
                         >
-                          <option value="private">Private (only you)</option>
-                          <option value="global">Shared (all users)</option>
+                          {sortedModels.map((item) => (
+                            <option key={item.id} value={item.id}>
+                              {item.name}
+                            </option>
+                          ))}
                         </select>
                       </label>
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    className="ba-settings-action w-full !m-0"
-                    disabled={!encryptionKeyReady || loading || !providerForm.name.trim() || !providerForm.endpoint.trim() || !providerForm.api_key.trim()}
-                    onClick={async () => {
-                      await onCreateAiProvider({
-                        name: providerForm.name.trim(),
-                        endpoint: providerForm.endpoint.trim(),
-                        api_key: providerForm.api_key.trim(),
-                        visibility: providerForm.visibility || "private"
-                      });
-                      setProviderForm({ name: "", endpoint: "", api_key: "" });
-                    }}
-                  >
-                    Add Provider
-                  </button>
-                </div>
-              </article>
 
-              {/* Card 2: AI Models */}
-              <article className="ba-settings-card">
-                <h3>
-                  <Bot size={16} />
-                  Custom AI Models
-                </h3>
+                      <label className="ba-field">
+                        <span>自动命名标题模型</span>
+                        <select
+                          className="ba-input"
+                          value={titleModelOption}
+                          onChange={(event) => {
+                            const val = event.target.value;
+                            setTitleModelOption(val);
+                            void onSetTitleModel(val);
+                          }}
+                        >
+                          {titleModelOptions.map((item) => (
+                            <option key={`title-${item.id}`} value={item.id}>
+                              {item.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+                    <p className="ba-help">
+                      可在「API 与厂商」页签添加任意主流大模型密钥和自定义模型，添加后会立即出现在此下拉列表中。
+                    </p>
+                  </section>
 
-                <div className="ba-usage-table ba-providers-models-table max-h-[220px] overflow-y-auto mb-4 border border-[var(--arona-border-soft,rgba(0,0,0,0.08))] rounded-lg">
-                  <table className="text-[0.85rem]">
-                    <thead>
-                      <tr>
-                        <th>Provider</th>
-                        <th>Name / ID</th>
-                        <th>Pricing ($/1M In/Out)</th>
-                        <th>Status / Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {aiModels.length === 0 ? (
-                        <tr><td colSpan={4} className="ba-usage-empty py-4 text-center text-[var(--arona-text-s,#888)]">No custom models added yet.</td></tr>
-                      ) : (
-                        aiModels.map((m) => (
-                          <tr key={m.id} className={m.is_active ? "opacity-100" : "opacity-50"}>
-                            <td className="font-medium">{m.provider_name}</td>
-                            <td>
-                              <strong className="block text-[0.85rem]">{m.name}</strong>
-                              <div className="text-[0.7rem] text-[var(--arona-text-t,#888)] font-mono">{m.model_id}</div>
-                            </td>
-                            <td className="font-mono text-[0.8rem]">${m.input_usd_per_million} / ${m.output_usd_per_million}</td>
-                            <td>
-                              <div className="flex items-center gap-1.5">
-                                <button
-                                  type="button"
-                                  className={`text-xs px-2 py-0.5 rounded transition-colors ${
-                                    m.is_active
-                                      ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20"
-                                      : "bg-gray-500/10 text-gray-500 hover:bg-gray-500/20"
-                                  }`}
-                                  onClick={() => {
-                                    void onUpdateAiModel(m.id, { is_active: !m.is_active });
-                                  }}
-                                >
-                                  {m.is_active ? "Active" : "Disabled"}
-                                </button>
-                                <button
-                                  type="button"
-                                  className="p-1 rounded hover:bg-red-500/10 text-red-500 transition-colors"
-                                  title="Delete Model"
-                                  aria-label={`Delete model ${m.name}`}
-                                  onClick={() => {
-                                    if (window.confirm(`Delete model "${m.name}"?`)) void onDeleteAiModel(m.id);
-                                  }}
-                                >
-                                  <Trash2 size={13} />
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        ))
-                      )}
-                    </tbody>
-                  </table>
-                </div>
+                  <section className="ba-option-group">
+                    <h3 className="ba-option-title">推理与输出参数</h3>
+                    <div className="arona-form-grid-2">
+                      <label className="ba-field">
+                        <span>推理强度 (Reasoning Effort)</span>
+                        <select
+                          className="ba-input"
+                          value={reasoningEffort}
+                          onChange={(event) => {
+                            const val = event.target.value as ReasoningEffort;
+                            setReasoningEffort(val);
+                            void onSaveChatSettings({ reasoning_effort: val });
+                          }}
+                        >
+                          <option value="default">默认（不额外传参）</option>
+                          <option value="minimal">minimal（极轻）</option>
+                          <option value="low">low（较低）</option>
+                          <option value="medium">medium（均衡）</option>
+                          <option value="high">high（深度）</option>
+                          <option value="xhigh">xhigh（最高）</option>
+                        </select>
+                      </label>
 
-                <div className="ba-settings-group border border-[var(--arona-border-soft,rgba(0,0,0,0.1))] p-3.5 rounded-lg bg-[var(--arona-surface,rgba(0,0,0,0.01))]">
-                  <div className="flex justify-between items-center mb-3">
-                    <h4 className="text-[0.85rem] font-semibold m-0">Add Model</h4>
-                    <div className="flex p-0.5 bg-[var(--arona-surface,rgba(0,0,0,0.05))] rounded-lg border border-[var(--arona-border-soft,rgba(0,0,0,0.08))]" role="tablist" aria-label="Model add mode">
-                      <button
-                        type="button"
-                        role="tab"
-                        aria-selected={!isQuickAdd}
-                        className={`px-3 py-1 text-[0.72rem] font-bold rounded-md transition-all ${!isQuickAdd ? 'bg-[var(--arona-bg,white)] shadow-sm text-[var(--ba-primary)]' : 'text-[var(--arona-text-s,#666)] hover:bg-[var(--arona-surface,rgba(0,0,0,0.05))]'}`}
-                        onClick={() => setIsQuickAdd(false)}
+                      <label className="ba-field">
+                        <span>最大输出 Token 上限</span>
+                        <input
+                          type="number"
+                          className="ba-input"
+                          min={1}
+                          max={64000}
+                          value={maxOutputTokens}
+                          onChange={(event) => setMaxOutputTokens(event.target.value)}
+                          onBlur={() => {
+                            const val = Number(maxOutputTokens);
+                            if (Number.isFinite(val) && val > 0 && val !== chatSettings.max_output_tokens) {
+                              void onSaveChatSettings({ max_output_tokens: val });
+                            }
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") e.currentTarget.blur();
+                          }}
+                        />
+                      </label>
+                    </div>
+
+                    <label className="ba-field">
+                      <span>OpenRouter 服务等级 (仅 OpenRouter 生效)</span>
+                      <select
+                        className="ba-input"
+                        value={serviceTier}
+                        onChange={(event) => {
+                          const val = event.target.value as ServiceTier;
+                          setServiceTier(val);
+                          void onSaveChatSettings({ service_tier: val });
+                        }}
                       >
-                        Manual
-                      </button>
+                        <option value="default">default (1.0x 标准)</option>
+                        <option value="flex">flex (0.5x 经济)</option>
+                        <option value="priority">priority (2.5x 优先)</option>
+                      </select>
+                    </label>
+                    <p className="ba-help">
+                      对 OpenAI / Anthropic / Gemini / DeepSeek 等其他直连厂商会自动过滤 OpenRouter 专属字段，防止 400 报错。
+                    </p>
+                  </section>
+
+                  <section className="ba-option-group">
+                    <h3 className="ba-option-title">联网搜索与预算上限</h3>
+                    <div className="ba-setting-row">
+                      <div className="ba-setting-row__label">
+                        <strong>启用联网搜索工具</strong>
+                        <small>允许阿罗娜与普拉娜在需要实时信息时调用检索工具。</small>
+                      </div>
+                      <label className="ba-switch">
+                        <input
+                          type="checkbox"
+                          checked={webSearchEnabled}
+                          onChange={(event) => {
+                            const val = event.target.checked;
+                            setWebSearchEnabled(val);
+                            void onSaveChatSettings({ web_search_enabled: val });
+                          }}
+                        />
+                      </label>
+                    </div>
+
+                    <label className="ba-field">
+                      <span>单次搜索最大结果条数</span>
+                      <input
+                        type="number"
+                        className="ba-input"
+                        min={1}
+                        max={25}
+                        disabled={!webSearchEnabled}
+                        value={webSearchMaxResults}
+                        onChange={(event) => setWebSearchMaxResults(event.target.value)}
+                        onBlur={() => {
+                          const val = Number(webSearchMaxResults);
+                          if (Number.isFinite(val) && val >= 1 && val <= 25 && val !== chatSettings.web_search_max_results) {
+                            void onSaveChatSettings({ web_search_max_results: val });
+                          }
+                        }}
+                      />
+                    </label>
+
+                    <div className="ba-setting-row">
+                      <div className="ba-setting-row__label">
+                        <strong>每日预算保护（仅管理员可开关）</strong>
+                        <small>超过当日预算后拦截内置模型请求，避免意外超额消费。</small>
+                      </div>
+                      <label className="ba-switch">
+                        <input
+                          type="checkbox"
+                          checked={dailyBudgetEnabled}
+                          disabled={!isAdmin}
+                          onChange={(event) => {
+                            const val = event.target.checked;
+                            setDailyBudgetEnabled(val);
+                            void onSaveChatSettings({ daily_budget_enabled: val });
+                          }}
+                        />
+                      </label>
+                    </div>
+
+                    <div className="arona-form-grid-2">
+                      <label className="ba-field">
+                        <span>每日预算上限 (USD)</span>
+                        <input
+                          type="number"
+                          className="ba-input"
+                          min={0.01}
+                          step={0.01}
+                          disabled={!dailyBudgetEnabled}
+                          value={dailyBudgetUsd}
+                          onChange={(event) => setDailyBudgetUsd(event.target.value)}
+                          onBlur={() => {
+                            const val = Number(dailyBudgetUsd);
+                            if (Number.isFinite(val) && val >= 0.01 && val !== chatSettings.daily_budget_usd) {
+                              void onSaveChatSettings({ daily_budget_usd: val });
+                            }
+                          }}
+                        />
+                      </label>
+
+                      <label className="ba-field">
+                        <span>今日临时预算 (USD，可选)</span>
+                        <input
+                          type="number"
+                          className="ba-input"
+                          min={0.01}
+                          step={0.01}
+                          placeholder="留空不覆盖"
+                          disabled={!dailyBudgetEnabled}
+                          value={temporaryDailyBudgetUsd}
+                          onChange={(event) => setTemporaryDailyBudgetUsd(event.target.value)}
+                          onBlur={() => {
+                            const trimmed = temporaryDailyBudgetUsd.trim();
+                            const val = trimmed ? Number(trimmed) : null;
+                            if (val === null || (Number.isFinite(val) && val >= 0.01)) {
+                              if (val !== chatSettings.temporary_daily_budget_usd) {
+                                void onSaveChatSettings({ temporary_daily_budget_usd: val });
+                              }
+                            }
+                          }}
+                        />
+                      </label>
+                    </div>
+
+                    <div className="ba-field">
+                      <span>后端日志级别</span>
+                      <div className="ba-option-choices" role="radiogroup" aria-label="日志级别">
+                        <label className="ba-radio">
+                          <input
+                            type="radio"
+                            name="log-level"
+                            checked={logLevelOption === "INFO"}
+                            onChange={() => {
+                              setLogLevelOption("INFO");
+                              void onSetLogLevel("INFO");
+                            }}
+                          />
+                          <span>INFO（标准）</span>
+                        </label>
+                        <label className="ba-radio">
+                          <input
+                            type="radio"
+                            name="log-level"
+                            checked={logLevelOption === "TRACE"}
+                            onChange={() => {
+                              setLogLevelOption("TRACE");
+                              void onSetLogLevel("TRACE");
+                            }}
+                          />
+                          <span>TRACE（详细调试）</span>
+                        </label>
+                      </div>
+                    </div>
+                  </section>
+                </>
+              )}
+
+              {/* ───────── AI PROVIDERS & CUSTOM MODELS ───────── */}
+              {activeTab === "providers" && (
+                <>
+                  <section className="ba-option-group">
+                    <h3 className="ba-option-title">快速添加主流大模型 API 密钥</h3>
+
+                    {!encryptionKeyReady && (
+                      <div className="arona-alert-error" role="alert">
+                        <strong>服务端未配置加密密钥：</strong>
+                        后端未设置 <code>AUTH_TOKEN_SECRET</code>，暂时无法保存新提供商或更新 API 密钥。
+                      </div>
+                    )}
+
+                    <p className="ba-help">
+                      点选下方任意厂商自动填入端点与通信协议，也可以填写任意 OpenAI / Anthropic / Gemini 兼容中转地址（填 <code>/v1</code> 根地址会自动补全路径）。
+                    </p>
+
+                    <div className="arona-preset-grid" role="group" aria-label="主流厂商快捷预设">
+                      {PROVIDER_PRESETS.map((preset) => (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          className={`ba-button ba-button--flat ba-button--sm ba-button--toggle arona-preset-btn${
+                            activePresetId === preset.id ? "" : " ba-button--secondary"
+                          }`}
+                          aria-pressed={activePresetId === preset.id}
+                          onClick={() => applyPreset(preset)}
+                        >
+                          {preset.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    {activePreset ? (
+                      <div className="ba-option-note">
+                        <strong>{activePreset.label}：</strong>
+                        {activePreset.hint}
+                      </div>
+                    ) : null}
+
+                    <div className="arona-form-grid-2">
+                      <label className="ba-field">
+                        <span>提供商名称</span>
+                        <input
+                          className="ba-input"
+                          value={providerForm.name}
+                          onChange={(e) => setProviderForm({ ...providerForm, name: e.target.value })}
+                          placeholder="例如：DeepSeek / OpenAI / Anthropic"
+                        />
+                      </label>
+
+                      <label className="ba-field">
+                        <span>API 协议</span>
+                        <select
+                          className="ba-input"
+                          value={providerForm.protocol}
+                          onChange={(e) =>
+                            setProviderForm({ ...providerForm, protocol: e.target.value as AiProviderProtocol })
+                          }
+                        >
+                          {PROVIDER_PROTOCOL_OPTIONS.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    </div>
+
+                    <label className="ba-field">
+                      <span>接口地址 (Base URL 或完整 Endpoint)</span>
+                      <input
+                        className="ba-input arona-mono-input"
+                        value={providerForm.endpoint}
+                        onChange={(e) => setProviderForm({ ...providerForm, endpoint: e.target.value })}
+                        placeholder="https://api.openai.com/v1 或 https://api.anthropic.com/v1/messages"
+                      />
+                    </label>
+
+                    <div className="arona-form-grid-2">
+                      <label className="ba-field">
+                        <span>API Key（自动去除误粘贴的 Bearer 前缀与空白）</span>
+                        <div className="arona-key-input-wrap">
+                          <input
+                            type={showAddApiKey ? "text" : "password"}
+                            className="ba-input arona-mono-input"
+                            value={providerForm.api_key}
+                            onChange={(e) => setProviderForm({ ...providerForm, api_key: e.target.value })}
+                            placeholder={activePreset?.keyPlaceholder || "sk-... / sk-ant-... / AIza..."}
+                            autoComplete="off"
+                          />
+                          <button
+                            type="button"
+                            className="ba-button ba-button--ghost ba-button--icon ba-button--sm"
+                            aria-label={showAddApiKey ? "隐藏密钥" : "显示密钥"}
+                            onClick={() => setShowAddApiKey((v) => !v)}
+                          >
+                            {showAddApiKey ? <EyeOff size={15} aria-hidden="true" /> : <Eye size={15} aria-hidden="true" />}
+                          </button>
+                        </div>
+                      </label>
+
+                      {canManageAi ? (
+                        <label className="ba-field">
+                          <span>可见范围</span>
+                          <select
+                            className="ba-input"
+                            value={providerForm.visibility}
+                            onChange={(e) => setProviderForm({ ...providerForm, visibility: e.target.value })}
+                          >
+                            <option value="private">仅自己可见</option>
+                            <option value="global">全局共享（所有成员可用）</option>
+                          </select>
+                        </label>
+                      ) : null}
+                    </div>
+
+                    {addTestResult ? (
+                      <div
+                        className={addTestResult.ok ? "ba-option-note arona-test-ok" : "arona-alert-error"}
+                        role="status"
+                        aria-live="polite"
+                      >
+                        {addTestResult.ok ? (
+                          <>
+                            <CheckCircle2 size={15} style={{ display: "inline", verticalAlign: "-3px", marginRight: 6 }} />
+                            <strong>连通测试通过</strong> · 协议：<code>{addTestResult.protocol}</code>
+                            {addTestResult.latency_ms !== undefined ? ` · 耗时 ${addTestResult.latency_ms}ms` : ""}
+                            {addTestResult.model_count !== undefined ? ` · 发现 ${addTestResult.model_count} 个模型` : ""}
+                            {addTestResult.note ? ` · ${addTestResult.note}` : ""}
+                          </>
+                        ) : (
+                          <>
+                            <strong>连通测试失败：</strong>
+                            {addTestResult.error || `HTTP ${addTestResult.status ?? "错误"}`}
+                          </>
+                        )}
+                      </div>
+                    ) : null}
+
+                    <div className="arona-provider-form-actions">
                       <button
                         type="button"
-                        role="tab"
-                        aria-selected={isQuickAdd}
-                        className={`px-3 py-1 text-[0.72rem] font-bold rounded-md transition-all ${isQuickAdd ? 'bg-[var(--arona-bg,white)] shadow-sm text-[var(--ba-primary)]' : 'text-[var(--arona-text-s,#666)] hover:bg-[var(--arona-surface,rgba(0,0,0,0.05))]'}`}
+                        className={`ba-button ba-button--secondary${testingAddProvider ? " ba-button--loading" : ""}`}
+                        disabled={
+                          testingAddProvider ||
+                          !providerForm.endpoint.trim() ||
+                          (!providerForm.api_key.trim() && !canKeylessProvider)
+                        }
+                        onClick={() => void handleTestAddForm()}
+                      >
+                        <Zap size={15} aria-hidden="true" />
+                        <span>测试连接</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        className={`ba-button${savingProvider ? " ba-button--loading" : ""}`}
+                        disabled={
+                          !encryptionKeyReady ||
+                          loading ||
+                          savingProvider ||
+                          !providerForm.name.trim() ||
+                          !providerForm.endpoint.trim() ||
+                          (!providerForm.api_key.trim() && !canKeylessProvider)
+                        }
                         onClick={async () => {
-                          setIsQuickAdd(true);
-                          if (upstreamModels.length === 0) {
-                            const data = await onFetchUpstreamModels();
-                            setUpstreamModels(data.data || []);
+                          setSavingProvider(true);
+                          try {
+                            await onCreateAiProvider({
+                              name: providerForm.name.trim(),
+                              endpoint: providerForm.endpoint.trim(),
+                              api_key: providerForm.api_key.trim(),
+                              protocol: providerForm.protocol,
+                              visibility: providerForm.visibility,
+                            });
+                            setProviderForm({ name: "", endpoint: "", api_key: "", protocol: "auto", visibility: "private" });
+                            setAddTestResult(null);
+                          } finally {
+                            setSavingProvider(false);
                           }
                         }}
                       >
-                        Quick Add
+                        <Plus size={15} aria-hidden="true" />
+                        <span>保存提供商</span>
                       </button>
                     </div>
-                  </div>
+                  </section>
 
-                  {isQuickAdd ? (
-                    <div className="ba-quick-add-ui space-y-2">
-                      <div className="ba-search-input relative">
-                        <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--arona-text-s,#888)]" />
-                        <input
-                          className="w-full pl-8 py-1.5 text-[0.8rem] bg-[var(--arona-bg,white)] border border-[var(--arona-border-soft,rgba(0,0,0,0.1))] rounded-md"
-                          placeholder="Search upstream models..."
-                          value={modelSearch}
-                          onChange={(e) => setUpstreamSearch(e.target.value)}
-                        />
-                      </div>
-                      <div className="ba-upstream-list max-h-[160px] overflow-y-auto border border-[var(--arona-border-soft,rgba(0,0,0,0.1))] rounded-md divide-y divide-[var(--arona-border-soft,rgba(0,0,0,0.05))]">
-                        {upstreamModels.filter(m => {
-                          const search = modelSearch.toLowerCase();
-                          const mid = (m.id || "").toLowerCase();
-                          const mname = (m.name || "").toLowerCase();
-                          return !modelSearch || mid.includes(search) || mname.includes(search);
-                        }).map(m => (
-                          <div
-                            key={m.id}
-                            className="ba-upstream-item p-2 hover:bg-[var(--arona-surface,rgba(0,0,0,0.05))] cursor-pointer flex justify-between items-center text-[0.82rem] transition-colors"
-                            onClick={() => {
-                              const inputPrice = Number(m.pricing?.prompt || m.pricing?.input || 0) * 1_000_000;
-                              const outputPrice = Number(m.pricing?.completion || m.pricing?.output || 0) * 1_000_000;
-                              setModelForm({
-                                ...modelForm,
-                                model_id: m.id,
-                                name: m.name,
-                                input: inputPrice.toFixed(4),
-                                output: outputPrice.toFixed(4)
-                              });
-                              setIsQuickAdd(false);
-                            }}
-                          >
-                            <span className="truncate pr-2 font-medium">{m.name} <small className="text-[var(--arona-text-s,#888)] font-mono ml-1">{m.id}</small></span>
-                            <Plus size={14} className="shrink-0 text-[var(--ba-primary)]" />
-                          </div>
-                        ))}
-                      </div>
+                  <section className="ba-option-group">
+                    <h3 className="ba-option-title">已配置提供商（{aiProviders.length}）</h3>
+                    {aiProviders.length === 0 ? (
+                      <div className="ba-content-empty">暂未配置模型提供商，请在上方点选厂商预设添加。</div>
+                    ) : (
+                      <ul className="ba-content-list">
+                        {aiProviders.map((p) => {
+                          const isOwner = p.owner_id === instanceId;
+                          const canEdit = canManageAi || (isOwner && !p.is_built_in);
+                          const isGlobal = p.visibility === "global" || p.is_built_in;
+                          const testResult = providerTestResults[p.id];
+                          const isTesting = testingProviderId === p.id;
+                          return (
+                            <li key={p.id} className="ba-content-row ba-content-row--accent arona-provider-row">
+                              <div className="ba-content-row__body">
+                                <div className="arona-provider-head">
+                                  <h3>{p.name}</h3>
+                                  <span className="ba-tag">
+                                    {PROTOCOL_BADGE_LABEL[p.protocol || "auto"] || p.protocol || "自动识别"}
+                                  </span>
+                                  {p.is_built_in ? (
+                                    <span className="arona-soft-tag">内置默认</span>
+                                  ) : (
+                                    <span className="arona-soft-tag">
+                                      {isGlobal ? "全局共享" : isOwner ? "个人密钥" : p.owner_email || "个人"}
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="arona-mono-text">{p.endpoint}</p>
+                                <p className="arona-mono-text">密钥：{p.api_key_masked}</p>
+                                {testResult ? (
+                                  <p className={testResult.ok ? "arona-inline-ok" : "ba-error"} style={{ marginTop: 4 }}>
+                                    {testResult.ok
+                                      ? `✓ 连通正常（${testResult.protocol}${testResult.latency_ms ? ` · ${testResult.latency_ms}ms` : ""}${testResult.model_count !== undefined ? ` · ${testResult.model_count} 模型` : ""}）`
+                                      : `✕ ${testResult.error || "连接异常"}`}
+                                  </p>
+                                ) : null}
+                              </div>
+
+                              <div className="arona-row-actions">
+                                <button
+                                  type="button"
+                                  className={`ba-button ba-button--secondary ba-button--flat ba-button--sm${isTesting ? " ba-button--loading" : ""}`}
+                                  disabled={isTesting}
+                                  onClick={() => void handleTestSavedProvider(p)}
+                                >
+                                  <Zap size={13} aria-hidden="true" />
+                                  <span>测试</span>
+                                </button>
+                                {!p.is_built_in && canEdit ? (
+                                  <>
+                                    <button
+                                      type="button"
+                                      className="ba-button ba-button--white ba-button--flat ba-button--sm"
+                                      onClick={() => void handleFetchModelsForProvider(p.id)}
+                                    >
+                                      <Download size={13} aria-hidden="true" />
+                                      <span>拉取模型</span>
+                                    </button>
+                                    {canManageAi ? (
+                                      <button
+                                        type="button"
+                                        className="ba-button ba-button--white ba-button--flat ba-button--sm"
+                                        onClick={() =>
+                                          void onUpdateAiProvider(p.id, { visibility: isGlobal ? "private" : "global" })
+                                        }
+                                      >
+                                        {isGlobal ? "设为私密" : "设为共享"}
+                                      </button>
+                                    ) : null}
+                                    <button
+                                      type="button"
+                                      className="ba-button ba-button--ghost ba-button--icon ba-button--sm"
+                                      aria-label={`编辑提供商 ${p.name}`}
+                                      onClick={() => {
+                                        setEditingProviderId(p.id);
+                                        setShowEditApiKey(false);
+                                        setEditProviderForm({
+                                          name: p.name,
+                                          endpoint: p.endpoint,
+                                          api_key: "",
+                                          protocol: p.protocol || "auto",
+                                          visibility: p.visibility || "private",
+                                        });
+                                      }}
+                                    >
+                                      <Edit2 size={14} aria-hidden="true" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="ba-button ba-button--outline ba-button--icon ba-button--sm arona-btn-warn"
+                                      aria-label={`删除提供商 ${p.name}`}
+                                      onClick={() => setConfirmAction({ kind: "delete-provider", provider: p })}
+                                    >
+                                      <Trash2 size={14} aria-hidden="true" />
+                                    </button>
+                                  </>
+                                ) : null}
+                              </div>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                  </section>
+
+                  <section className="ba-option-group">
+                    <h3 className="ba-option-title">自定义模型列表（{aiModels.length}）</h3>
+                    <div className="arona-table-wrap">
+                      <table className="arona-table">
+                        <thead>
+                          <tr>
+                            <th>提供商</th>
+                            <th>模型名称 / ID</th>
+                            <th>价格 ($/1M)</th>
+                            <th>操作</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {aiModels.length === 0 ? (
+                            <tr>
+                              <td colSpan={4} className="arona-table-empty">
+                                暂未添加自定义模型。请先在下方选择提供商后添加模型。
+                              </td>
+                            </tr>
+                          ) : (
+                            aiModels.map((m) => (
+                              <tr key={m.id} className={m.is_active ? "" : "is-muted"}>
+                                <td>{m.provider_name}</td>
+                                <td>
+                                  <strong>{m.name}</strong>
+                                  <div className="arona-mono-text">{m.model_id}</div>
+                                </td>
+                                <td className="arona-mono-text">
+                                  ${m.input_usd_per_million} / ${m.output_usd_per_million}
+                                </td>
+                                <td>
+                                  <div className="arona-row-actions">
+                                    <button
+                                      type="button"
+                                      className={`ba-button ba-button--flat ba-button--sm${
+                                        m.is_active ? "" : " ba-button--secondary"
+                                      }`}
+                                      onClick={() => void onUpdateAiModel(m.id, { is_active: !m.is_active })}
+                                    >
+                                      {m.is_active ? "已启用" : "已停用"}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="ba-button ba-button--outline ba-button--icon ba-button--sm arona-btn-warn"
+                                      aria-label={`删除模型 ${m.name}`}
+                                      onClick={() => setConfirmAction({ kind: "delete-model", model: m })}
+                                    >
+                                      <Trash2 size={13} aria-hidden="true" />
+                                    </button>
+                                  </div>
+                                </td>
+                              </tr>
+                            ))
+                          )}
+                        </tbody>
+                      </table>
                     </div>
-                  ) : (
-                    <div className="space-y-2">
-                      <div className="grid grid-cols-1 sm:grid-cols-[1fr,1.5fr] gap-2">
-                        <label className="ba-settings-field !m-0">
-                          <span>Provider</span>
-                          <select value={modelForm.provider_id} onChange={(e) => setModelForm({ ...modelForm, provider_id: e.target.value })}>
-                            <option value="">Select Provider</option>
-                            {aiProviders
-                              .filter((p) => p.is_built_in ? false : (canManageAi || p.owner_id === instanceId))
-                              .map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+
+                    <div className="arona-subpanel">
+                      <div className="arona-subpanel__head">
+                        <h4>添加模型到对话列表</h4>
+                        <button
+                          type="button"
+                          className={`ba-button ba-button--secondary ba-button--flat ba-button--sm${
+                            upstreamLoading ? " ba-button--loading" : ""
+                          }`}
+                          disabled={upstreamLoading}
+                          onClick={() => void handleFetchModelsForProvider(modelForm.provider_id || undefined)}
+                        >
+                          <RefreshCw size={13} aria-hidden="true" />
+                          <span>拉取该厂商模型</span>
+                        </button>
+                      </div>
+
+                      <div className="arona-form-grid-2">
+                        <label className="ba-field">
+                          <span>所属提供商</span>
+                          <select
+                            className="ba-input"
+                            value={modelForm.provider_id}
+                            onChange={(e) => setModelForm({ ...modelForm, provider_id: e.target.value })}
+                          >
+                            <option value="">请选择提供商</option>
+                            {editableProviders.map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.name}
+                              </option>
+                            ))}
                           </select>
                         </label>
-                        <label className="ba-settings-field !m-0">
-                          <span>Model ID</span>
-                          <input value={modelForm.model_id} onChange={(e) => setModelForm({ ...modelForm, model_id: e.target.value })} placeholder="openai/gpt-4o" />
+                        <label className="ba-field">
+                          <span>模型 ID（如 gpt-4.1 / claude-sonnet-4-5 / deepseek-reasoner）</span>
+                          <input
+                            className="ba-input arona-mono-input"
+                            value={modelForm.model_id}
+                            onChange={(e) => setModelForm({ ...modelForm, model_id: e.target.value })}
+                            placeholder="deepseek-reasoner"
+                          />
                         </label>
                       </div>
-                      <label className="ba-settings-field !m-0">
-                        <span>Display Name</span>
-                        <input value={modelForm.name} onChange={(e) => setModelForm({ ...modelForm, name: e.target.value })} placeholder="GPT-4o" />
-                      </label>
-                      <div className="grid grid-cols-2 gap-2">
-                        <label className="ba-settings-field !m-0">
-                          <span>Input $/1M</span>
-                          <input type="number" step="0.01" value={modelForm.input} onChange={(e) => setModelForm({ ...modelForm, input: e.target.value })} />
+
+                      {matchedSampleModels.length > 0 ? (
+                        <div className="arona-sample-models">
+                          <span className="ba-help" style={{ margin: 0 }}>
+                            <Sparkles size={13} style={{ display: "inline", verticalAlign: "-2px", marginRight: 4 }} />
+                            常用模型一键填入：
+                          </span>
+                          <div className="arona-sample-chips">
+                            {matchedSampleModels.map((sample) => (
+                              <button
+                                key={sample.id}
+                                type="button"
+                                className="ba-button ba-button--white ba-button--flat ba-button--sm"
+                                onClick={() =>
+                                  setModelForm((prev) => ({
+                                    ...prev,
+                                    model_id: sample.id,
+                                    name: sample.name,
+                                    input: String(sample.input),
+                                    output: String(sample.output),
+                                  }))
+                                }
+                              >
+                                {sample.name}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      ) : null}
+
+                      {upstreamError ? <p className="ba-help">{upstreamError}</p> : null}
+
+                      {upstreamModels.length > 0 ? (
+                        <div className="arona-upstream-box">
+                          <div className="arona-search-row">
+                            <Search size={14} aria-hidden="true" />
+                            <input
+                              className="ba-input"
+                              placeholder={`从已拉取的 ${upstreamModels.length} 个模型中筛选并点选填入…`}
+                              value={modelSearch}
+                              onChange={(e) => setModelSearch(e.target.value)}
+                            />
+                          </div>
+                          <div className="arona-upstream-list">
+                            {filteredUpstreamModels.map((m) => (
+                              <button
+                                key={m.id}
+                                type="button"
+                                className="arona-upstream-item"
+                                onClick={() => {
+                                  const inputPrice = Number(m.pricing?.prompt || m.pricing?.input || 0) * 1_000_000;
+                                  const outputPrice = Number(m.pricing?.completion || m.pricing?.output || 0) * 1_000_000;
+                                  setModelForm((prev) => ({
+                                    ...prev,
+                                    model_id: m.id,
+                                    name: m.name || m.id,
+                                    input: inputPrice > 0 ? inputPrice.toFixed(4) : prev.input,
+                                    output: outputPrice > 0 ? outputPrice.toFixed(4) : prev.output,
+                                  }));
+                                }}
+                              >
+                                <span>
+                                  <strong>{m.name}</strong>
+                                  <small className="arona-mono-text">{m.id}</small>
+                                </span>
+                                <Plus size={14} aria-hidden="true" />
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      ) : null}
+
+                      <div className="arona-form-grid-3">
+                        <label className="ba-field">
+                          <span>显示名称</span>
+                          <input
+                            className="ba-input"
+                            value={modelForm.name}
+                            onChange={(e) => setModelForm({ ...modelForm, name: e.target.value })}
+                            placeholder="DeepSeek R1"
+                          />
                         </label>
-                        <label className="ba-settings-field !m-0">
-                          <span>Output $/1M</span>
-                          <input type="number" step="0.01" value={modelForm.output} onChange={(e) => setModelForm({ ...modelForm, output: e.target.value })} />
+                        <label className="ba-field">
+                          <span>输入价格 ($/1M)</span>
+                          <input
+                            type="number"
+                            step="0.01"
+                            className="ba-input"
+                            value={modelForm.input}
+                            onChange={(e) => setModelForm({ ...modelForm, input: e.target.value })}
+                          />
+                        </label>
+                        <label className="ba-field">
+                          <span>输出价格 ($/1M)</span>
+                          <input
+                            type="number"
+                            step="0.01"
+                            className="ba-input"
+                            value={modelForm.output}
+                            onChange={(e) => setModelForm({ ...modelForm, output: e.target.value })}
+                          />
                         </label>
                       </div>
+
                       <button
                         type="button"
-                        className="ba-settings-action w-full mt-2 !mb-0"
+                        className="ba-button ba-button--block"
                         disabled={loading || !modelForm.provider_id || !modelForm.model_id.trim() || !modelForm.name.trim()}
                         onClick={async () => {
                           await onCreateAiModel({
                             provider_id: modelForm.provider_id,
                             model_id: modelForm.model_id.trim(),
                             name: modelForm.name.trim(),
-                            input_usd_per_million: Number(modelForm.input),
-                            output_usd_per_million: Number(modelForm.output)
+                            input_usd_per_million: Number(modelForm.input) || 0,
+                            output_usd_per_million: Number(modelForm.output) || 0,
                           });
-                          setModelForm({ ...modelForm, model_id: "", name: "", input: "0", output: "0" });
+                          setModelForm((prev) => ({ ...prev, model_id: "", name: "", input: "0", output: "0" }));
                         }}
                       >
-                        Add Model
+                        <Plus size={15} aria-hidden="true" />
+                        <span>添加到模型列表</span>
                       </button>
                     </div>
-                  )}
-                </div>
-              </article>
-            </>
-          )}
-
-          {activeTab === "model" && (
-            <article className="ba-settings-card">
-              <h3>
-                <Bot size={16} />
-                Model & Chat
-              </h3>
-
-              <label className="ba-settings-field">
-                <span>Model</span>
-                <select
-                  value={model}
-                  onChange={(event) => {
-                    const val = event.target.value;
-                    setModel(val);
-                    void onSetModel(val);
-                  }}
-                >
-                  {sortedModels.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <label className="ba-settings-field">
-                <span>Title Model</span>
-                <select
-                  value={titleModelOption}
-                  onChange={(event) => {
-                    const val = event.target.value;
-                    setTitleModelOption(val);
-                    void onSetTitleModel(val);
-                  }}
-                >
-                  {titleModelOptions.map((item) => (
-                    <option key={`title-${item.id}`} value={item.id}>
-                      {item.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <hr className="ba-settings-divider" />
-
-              <label className="ba-settings-field">
-                <span>Service Tier</span>
-                <select
-                  value={serviceTier}
-                  onChange={(event) => {
-                    const val = event.target.value as ServiceTier;
-                    setServiceTier(val);
-                    void onSaveChatSettings({ service_tier: val });
-                  }}
-                >
-                  <option value="default">default (1.0x)</option>
-                  <option value="flex">flex (0.5x)</option>
-                  <option value="priority">priority (2.5x)</option>
-                </select>
-                <small>OpenRouter Service Tier. Flex is cheaper but slower/less reliable; Priority is faster but more expensive.</small>
-              </label>
-
-              <label className="ba-settings-field">
-                <span>Reasoning Effort</span>
-                <select
-                  value={reasoningEffort}
-                  onChange={(event) => {
-                    const val = event.target.value as ReasoningEffort;
-                    setReasoningEffort(val);
-                    void onSaveChatSettings({ reasoning_effort: val });
-                  }}
-                >
-                  <option value="default">default (No Field)</option>
-                  <option value="minimal">minimal</option>
-                  <option value="low">low</option>
-                  <option value="medium">medium</option>
-                  <option value="high">high</option>
-                  <option value="xhigh">xhigh</option>
-                </select>
-              </label>
-
-              <label className="ba-settings-field">
-                <span>Max Output Tokens</span>
-                <input
-                  type="number"
-                  min={1}
-                  max={64000}
-                  value={maxOutputTokens}
-                  onChange={(event) => setMaxOutputTokens(event.target.value)}
-                  onBlur={() => {
-                    const val = Number(maxOutputTokens);
-                    if (Number.isFinite(val) && val > 0 && val !== chatSettings.max_output_tokens) {
-                      void onSaveChatSettings({ max_output_tokens: val });
-                    }
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.currentTarget.blur();
-                    }
-                  }}
-                />
-              </label>
-
-              <label className="ba-toggle-field">
-                <input
-                  type="checkbox"
-                  checked={dailyBudgetEnabled}
-                  disabled={!isAdmin}
-                  onChange={(event) => {
-                    const val = event.target.checked;
-                    setDailyBudgetEnabled(val);
-                    void onSaveChatSettings({ daily_budget_enabled: val });
-                  }}
-                />
-                <span>Enable Daily Budget Control (Admins Only)</span>
-              </label>
-
-              <label className="ba-settings-field">
-                <span>Daily Budget (USD)</span>
-                <input
-                  type="number"
-                  min={0.01}
-                  step={0.01}
-                  value={dailyBudgetUsd}
-                  disabled={!dailyBudgetEnabled}
-                  onChange={(event) => setDailyBudgetUsd(event.target.value)}
-                  onBlur={() => {
-                    const val = Number(dailyBudgetUsd);
-                    if (Number.isFinite(val) && val >= 0.01 && val !== chatSettings.daily_budget_usd) {
-                      void onSaveChatSettings({ daily_budget_usd: val });
-                    }
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.currentTarget.blur();
-                    }
-                  }}
-                />
-              </label>
-              <label className="ba-settings-field">
-                <span>Temporary Daily Budget (USD)</span>
-                <input
-                  type="number"
-                  min={0.01}
-                  step={0.01}
-                  value={temporaryDailyBudgetUsd}
-                  placeholder="Disabled"
-                  disabled={!dailyBudgetEnabled}
-                  onChange={(event) => setTemporaryDailyBudgetUsd(event.target.value)}
-                  onBlur={() => {
-                    const trimmed = temporaryDailyBudgetUsd.trim();
-                    const val = trimmed ? Number(trimmed) : null;
-                    if (val === null || (Number.isFinite(val) && val >= 0.01)) {
-                      if (val !== chatSettings.temporary_daily_budget_usd) {
-                        void onSaveChatSettings({ temporary_daily_budget_usd: val });
-                      }
-                    }
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.currentTarget.blur();
-                    }
-                  }}
-                />
-                <small>Optional. Overrides Daily Budget for today only and clears after the next UTC day starts.</small>
-              </label>
-
-              <label className="ba-toggle-field">
-                <input
-                  type="checkbox"
-                  checked={webSearchEnabled}
-                  onChange={(event) => {
-                    const val = event.target.checked;
-                    setWebSearchEnabled(val);
-                    void onSaveChatSettings({ web_search_enabled: val });
-                  }}
-                />
-                <span>Enable Web Search</span>
-              </label>
-
-              <label className="ba-settings-field">
-                <span>Web Search Max Results</span>
-                <input
-                  type="number"
-                  min={1}
-                  max={25}
-                  value={webSearchMaxResults}
-                  onChange={(event) => setWebSearchMaxResults(event.target.value)}
-                  disabled={!webSearchEnabled}
-                  onBlur={() => {
-                    const val = Number(webSearchMaxResults);
-                    if (Number.isFinite(val) && val >= 1 && val <= 25 && val !== chatSettings.web_search_max_results) {
-                      void onSaveChatSettings({ web_search_max_results: val });
-                    }
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.currentTarget.blur();
-                    }
-                  }}
-                />
-              </label>
-
-              <hr className="ba-settings-divider" />
-
-              <label className="ba-settings-field">
-                <span>Backend Log Level</span>
-                <select
-                  value={logLevelOption}
-                  onChange={(event) => {
-                    const val = event.target.value as LogLevel;
-                    setLogLevelOption(val);
-                    void onSetLogLevel(val);
-                  }}
-                >
-                  <option value="INFO">INFO</option>
-                  <option value="TRACE">TRACE</option>
-                </select>
-              </label>
-            </article>
-          )}
-
-          {activeTab === "usage" && (
-            <article className="ba-settings-card">
-              <h3>
-                <BarChart2 size={16} />
-                Usage
-              </h3>
-
-              <div className="ba-daily-usage-overview">
-                <div className="ba-daily-usage-head">
-                  <span>Daily Usage (UTC {usageDate})</span>
-                  <strong>{usageProgressPercent.toFixed(1)}%</strong>
-                </div>
-                <div
-                  className={`ba-daily-usage-progress ${usageSpentUsd > usageBudgetUsd ? "is-over" : ""}`}
-                  role="progressbar"
-                  aria-valuemin={0}
-                  aria-valuemax={100}
-                  aria-valuenow={usageProgressPercent}
-                >
-                  <span style={{ width: `${usageProgressPercent}%` }} />
-                </div>
-                <p className="ba-daily-usage-meta">
-                  <span>Spent {formatUsd(usageSpentUsd)}</span>
-                  <span>Budget {formatUsd(usageBudgetUsd)}</span>
-                  <span>Remaining {formatUsd(usageRemainingUsd)}</span>
-                </p>
-                {limitsEnabled && (
-                  <p className="ba-usage-limit-hint">
-                    Built-in models are rate-limited per day. Add your own provider in the Providers tab to use your own API key and bypass this limit.
-                  </p>
-                )}
-              </div>
-
-              {userLimits && userLimits.enabled && (
-                <div className="ba-daily-usage-overview mt-4 pt-4 border-t border-dashed border-[var(--arona-border-soft,rgba(0,0,0,0.1))]">
-                  <h4 className="text-xs font-semibold uppercase tracking-wider mb-3 text-[var(--arona-text-s)] flex items-center gap-1.5">
-                    Resource Quota Limits
-                  </h4>
-
-                  {/* Daily Requests Quota */}
-                  <div className="mb-4">
-                    <div className="ba-daily-usage-head mb-1 text-[0.8rem]">
-                      <span>Daily API Requests</span>
-                      <strong>{userLimits.current_daily_req} / {userLimits.max_daily_req} reqs</strong>
-                    </div>
-                    <div
-                      className={`ba-daily-usage-progress ${userLimits.current_daily_req >= userLimits.max_daily_req ? "is-over" : ""}`}
-                      role="progressbar"
-                    >
-                      <span style={{ width: `${Math.min(100, (userLimits.current_daily_req / userLimits.max_daily_req) * 100)}%` }} />
-                    </div>
-                  </div>
-
-                  {/* Storage Quota */}
-                  <div className="mb-4">
-                    <div className="ba-daily-usage-head mb-1 text-[0.8rem]">
-                      <span>Attachment Storage Space</span>
-                      <strong>{userLimits.current_storage_mb.toFixed(1)} / {userLimits.max_storage_mb} MB</strong>
-                    </div>
-                    <div
-                      className={`ba-daily-usage-progress ${userLimits.current_storage_mb >= userLimits.max_storage_mb ? "is-over" : ""}`}
-                      role="progressbar"
-                    >
-                      <span style={{ width: `${Math.min(100, (userLimits.current_storage_mb / userLimits.max_storage_mb) * 100)}%` }} />
-                    </div>
-                  </div>
-
-                  {/* Single File Limit */}
-                  <div className="text-[0.75rem] text-[var(--arona-text-s,#666)] flex justify-between items-center bg-[var(--arona-surface,rgba(0,0,0,0.03))] px-2 py-1.5 rounded border border-[var(--arona-border-soft,rgba(0,0,0,0.1))]">
-                    <span>Single File Max Upload Limit</span>
-                    <strong className="font-semibold text-[var(--arona-text-p,black)]">{userLimits.max_single_file_mb} MB</strong>
-                  </div>
-                </div>
+                  </section>
+                </>
               )}
 
-              <div className="ba-usage-summary">
-                <div>
-                  <span>Total Requests</span>
-                  <strong>{usage?.total_requests ?? 0}</strong>
-                </div>
-                <div>
-                  <span>Total Tokens</span>
-                  <strong>{usage?.total_tokens ?? 0}</strong>
-                </div>
-                <div>
-                  <span>Total Cost</span>
-                  <strong>{formatUsd(usage?.total_cost_usd ?? 0)}</strong>
-                </div>
-              </div>
-
-              <div className="ba-usage-table">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Model</th>
-                      <th>Tokens</th>
-                      <th>USD</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {usageRows.length === 0 ? (
-                      <tr>
-                        <td className="ba-usage-empty" colSpan={3}>
-                          No usage history yet.
-                        </td>
-                      </tr>
-                    ) : (
-                      usageRows.map((item) => (
-                        <tr key={item.model}>
-                          <td>{item.model}</td>
-                          <td>{item.total_tokens}</td>
-                          <td>{formatUsd(item.cost_usd)}</td>
+              {/* ───────── ADMIN USERS ───────── */}
+              {activeTab === "users" && isAdmin && (
+                <section className="ba-option-group">
+                  <h3 className="ba-option-title">成员权限与预算</h3>
+                  <p className="ba-help">
+                    仅超级管理员可管理用户权限与限额；受委派的成员无法授予或撤销管理员身份。
+                  </p>
+                  <div className="arona-table-wrap">
+                    <table className="arona-table">
+                      <thead>
+                        <tr>
+                          <th>用户</th>
+                          <th>管理模型</th>
+                          <th>查看全员</th>
+                          <th>预算开关</th>
+                          <th>日限额 (USD)</th>
+                          <th>请求 / 费用</th>
                         </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </article>
-          )}
-
-          {activeTab === "advanced" && (
-            <article className="ba-settings-card">
-              <h3>
-                <Settings2 size={16} />
-                Advanced
-              </h3>
-
-
-              <div className="ba-settings-section">
-                <h4>Data & Actions</h4>
-                <div className="flex flex-wrap gap-2 mt-3 mb-6">
-                  {onOpenAttachments && (
-                    <button type="button" className="ba-settings-action !m-0" onClick={onOpenAttachments}>
-                      <FolderOpen size={14} />
-                      Attachments
-                    </button>
-                  )}
-                  {onOpenLibrary && (
-                    <button type="button" className="ba-settings-action !m-0" onClick={onOpenLibrary}>
-                      <FolderOpen size={14} />
-                      Library
-                    </button>
-                  )}
-                  {onLogout && (
-                    <button type="button" className="ba-settings-action is-danger !m-0" onClick={onLogout}>
-                      <LogOut size={14} />
-                      Logout
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              <hr className="ba-settings-divider" />
-
-              <div className="ba-settings-section mb-6">
-                <h4>Image Compression & Resizing</h4>
-                <label className="ba-toggle-field mt-3">
-                  <input
-                    type="checkbox"
-                    checked={imageCompressionEnabled}
-                    onChange={(event) => {
-                      const val = event.target.checked;
-                      setImageCompressionEnabled(val);
-                      void onSaveChatSettings({ image_compression_enabled: val });
-                    }}
-                  />
-                  <span>Auto-resize High-Resolution Images</span>
-                </label>
-                <small className="text-[var(--arona-text-s)] block mt-1 mb-3">
-                  Automatically scale down uploaded high-resolution images to control Vision model token usage and avoid excessive API costs.
-                </small>
-
-                {imageCompressionEnabled && (
-                  <label className="ba-settings-field mt-3">
-                    <span>Maximum Image Dimension (Longest Side)</span>
-                    <select
-                      value={imageMaxDimension}
-                      onChange={(event) => {
-                        const val = Number(event.target.value);
-                        setImageMaxDimension(String(val));
-                        void onSaveChatSettings({ image_max_dimension: val });
-                      }}
-                    >
-                      <option value="1024">1024px (Ultra Compact)</option>
-                      <option value="1536">1536px (Compact)</option>
-                      <option value="2048">2048px (Recommended / Default)</option>
-                      <option value="4096">4096px (High Detail)</option>
-                    </select>
-                    <small className="text-[var(--arona-text-s)] block mt-1">
-                      Images exceeding this width or height will be scaled down proportionally before upload. Images below this limit are left uncompressed.
-                    </small>
-                  </label>
-                )}
-              </div>
-
-              <hr className="ba-settings-divider" />
-
-              <div className="ba-settings-section mb-6">
-                <h4>Text File Attachment Handling</h4>
-                <label className="ba-settings-field">
-                  <span>API Request Text File Attachment Mode</span>
-                  <select
-                    value={textFileExtractionMode}
-                    onChange={(event) => {
-                      const val = event.target.value as "xml" | "url";
-                      setTextFileExtractionMode(val);
-                      void onSaveChatSettings({ text_file_extraction_mode: val });
-                    }}
-                  >
-                    <option value="xml">Extract Content with XML Tags (Default)</option>
-                    <option value="url">Keep as Download URL</option>
-                  </select>
-                  <small className="text-[var(--arona-text-s)] block mt-1">
-                    Choose whether plain text and markdown attachments are directly extracted and wrapped in XML Tags in the request prompt or fall back to download URLs.
-                  </small>
-                </label>
-              </div>
-
-              <hr className="ba-settings-divider" />
-
-              <div className="ba-settings-section mb-6">
-                <h4>Attachment Mode</h4>
-                <label className="ba-settings-field">
-                  <span>API Request Attachment Mode</span>
-                  <select
-                    value={attachmentMode}
-                    onChange={(event) => {
-                      const val = event.target.value as "url" | "base64";
-                      setAttachmentMode(val);
-                      void onSaveChatSettings({ attachment_mode: val });
-                    }}
-                  >
-                    <option value="url">Standard URL Mode (Default)</option>
-                    <option value="base64">Direct Base64 Mode</option>
-                  </select>
-                  <small className="text-[var(--arona-text-s)] block mt-1">
-                    Choose whether file attachments are directly Base64-encoded into the request payload or passed as standard downloadable URLs.
-                  </small>
-                </label>
-              </div>
-
-              <hr className="ba-settings-divider" />
-
-              <div className="ba-settings-section mb-6">
-                <h4>Max Output Tokens Control</h4>
-                <label className="ba-toggle-field mt-3">
-                  <input
-                    type="checkbox"
-                    checked={disableMaxOutputTokens}
-                    onChange={(event) => {
-                      const val = event.target.checked;
-                      setDisableMaxOutputTokens(val);
-                      void onSaveChatSettings({ disable_max_output_tokens: val });
-                    }}
-                  />
-                  <span>Disable Max Output Tokens Parameter</span>
-                </label>
-                <small className="text-[var(--arona-text-s)] block mt-1">
-                  Enabling this prevents sending the <code>max_tokens</code> or <code>max_output_tokens</code> parameters to the upstream provider, resolving errors with models or gateways that enforce strict constraints.
-                </small>
-              </div>
-
-              <hr className="ba-settings-divider" />
-
-              <div className="ba-settings-section">
-                <h4>Usage Statistics Maintenance</h4>
-                <p className="ba-muted-text text-[0.85rem] mb-4">
-                  If your usage statistics seem incorrect or out of sync, you can force a recalculation from the database.
-                  This will scan all usage records and update your profile aggregate.
-                </p>
-                <button
-                  type="button"
-                  className="ba-settings-action"
-                  disabled={loading}
-                  onClick={() => {
-                    if (window.confirm("This will scan all your usage records to recalculate the totals. Are you sure?")) {
-                      void onSyncUsage();
-                    }
-                  }}
-                >
-                  Recalculate Usage Statistics
-                </button>
-              </div>
-
-              <hr className="ba-settings-divider" />
-
-              <div className="ba-settings-section">
-                <h4>System Information</h4>
-                <div className="ba-muted-text text-[0.85rem] flex flex-col gap-1">
-                  <p>
-                    <strong>Instance ID:</strong> <code className="bg-black/5 px-1 rounded">{instanceId || "unknown"}</code>
-                    {instanceId === "single-user" && <span className="ml-1 text-[0.7rem] opacity-70">(Single-user mode)</span>}
-                  </p>
-                  <p>
-                    <strong>Schema Version:</strong> <code className="bg-black/5 px-1 rounded">v{schemaVersion || "unknown"}</code>
-                  </p>
-                </div>
-              </div>
-            </article>
-          )}
-
-        </div>
-
-        </div>
-
-        {/* Edit Provider Modal Overlay - Rendered at panel level to prevent stacking context clipping */}
-        {editingProviderId && (
-          <div
-            className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4"
-            role="dialog"
-            aria-modal="true"
-            aria-label="Edit AI Provider"
-            onClick={() => {
-              setProviderId(null);
-              setProviderForm({ name: "", endpoint: "", api_key: "" });
-            }}
-          >
-            <div
-              className="bg-[var(--arona-bg,#fff)] border border-[var(--arona-border-soft,rgba(0,0,0,0.1))] rounded-xl p-5 w-full max-w-md shadow-2xl space-y-3"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="flex justify-between items-center pb-2 border-b border-[var(--arona-border-soft,rgba(0,0,0,0.08))]">
-                <h4 className="text-[0.95rem] font-bold m-0">Edit Provider</h4>
-                <button
-                  type="button"
-                  className="text-[var(--arona-text-s,#888)] hover:text-[var(--arona-text-p,black)] p-1 rounded"
-                  aria-label="Close edit provider modal"
-                  onClick={() => {
-                    setProviderId(null);
-                    setProviderForm({ name: "", endpoint: "", api_key: "" });
-                  }}
-                >
-                  <X size={16} />
-                </button>
-              </div>
-
-              <label className="ba-settings-field">
-                <span>Name</span>
-                <input
-                  value={providerForm.name}
-                  onChange={(e) => setProviderForm({ ...providerForm, name: e.target.value })}
-                  placeholder="Provider Name"
-                />
-              </label>
-
-              <label className="ba-settings-field">
-                <span>Endpoint URL</span>
-                <input
-                  value={providerForm.endpoint}
-                  onChange={(e) => setProviderForm({ ...providerForm, endpoint: e.target.value })}
-                  placeholder="https://api.openai.com/v1/chat/completions"
-                />
-              </label>
-
-              <label className="ba-settings-field">
-                <span>API Key <small className="text-[var(--arona-text-s,#888)]">(leave empty to keep current)</small></span>
-                <input
-                  type="password"
-                  value={providerForm.api_key}
-                  onChange={(e) => setProviderForm({ ...providerForm, api_key: e.target.value })}
-                  placeholder="sk-..."
-                />
-              </label>
-
-              {canManageAi && (
-                <label className="ba-settings-field">
-                  <span>Visibility</span>
-                  <select
-                    value={providerForm.visibility || "private"}
-                    onChange={(e) => setProviderForm({ ...providerForm, visibility: e.target.value })}
-                  >
-                    <option value="private">Private (only you)</option>
-                    <option value="global">Shared (all users)</option>
-                  </select>
-                </label>
+                      </thead>
+                      <tbody>
+                        {adminUsers.length === 0 ? (
+                          <tr>
+                            <td colSpan={6} className="arona-table-empty">
+                              {adminUsersLoading ? "正在加载成员列表…" : "暂无用户数据。"}
+                            </td>
+                          </tr>
+                        ) : (
+                          adminUsers.map((u) => (
+                            <tr key={u.user_id}>
+                              <td>
+                                <strong>{u.username}</strong>
+                                <div className="arona-mono-text">
+                                  {u.is_admin ? "超级管理员" : u.email || u.user_id}
+                                </div>
+                              </td>
+                              <td>
+                                <label className="ba-check ba-check--sm">
+                                  <input
+                                    type="checkbox"
+                                    disabled={u.is_admin}
+                                    checked={u.can_manage_ai}
+                                    aria-label={`${u.username} 管理模型权限`}
+                                    onChange={(e) =>
+                                      void onUpdateUserPermissions(u.user_id, { can_manage_ai: e.target.checked })
+                                    }
+                                  />
+                                </label>
+                              </td>
+                              <td>
+                                <label className="ba-check ba-check--sm">
+                                  <input
+                                    type="checkbox"
+                                    disabled={u.is_admin}
+                                    checked={u.can_view_all_users}
+                                    aria-label={`${u.username} 查看全员权限`}
+                                    onChange={(e) =>
+                                      void onUpdateUserPermissions(u.user_id, { can_view_all_users: e.target.checked })
+                                    }
+                                  />
+                                </label>
+                              </td>
+                              <td>
+                                <label className="ba-check ba-check--sm">
+                                  <input
+                                    type="checkbox"
+                                    checked={u.daily_budget_enabled ?? true}
+                                    aria-label={`${u.username} 启用每日预算`}
+                                    onChange={(e) =>
+                                      void onUpdateUserBudget(u.user_id, { daily_budget_enabled: e.target.checked })
+                                    }
+                                  />
+                                </label>
+                              </td>
+                              <td>
+                                <input
+                                  type="number"
+                                  min={0.01}
+                                  step={0.1}
+                                  className="ba-input arona-budget-input"
+                                  defaultValue={u.daily_budget_usd ?? 4}
+                                  aria-label={`${u.username} 每日预算`}
+                                  onBlur={(e) => {
+                                    const val = Number(e.target.value);
+                                    if (Number.isFinite(val) && val > 0 && val !== u.daily_budget_usd) {
+                                      void onUpdateUserBudget(u.user_id, { daily_budget_usd: val });
+                                    }
+                                  }}
+                                  onKeyDown={(e) => {
+                                    if (e.key === "Enter") e.currentTarget.blur();
+                                  }}
+                                />
+                              </td>
+                              <td className="arona-mono-text">
+                                <div>{u.total_requests} 次</div>
+                                <div>${u.total_cost_usd.toFixed(4)}</div>
+                              </td>
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </section>
               )}
 
-              <div className="flex gap-2 pt-2">
-                <button
-                  type="button"
-                  className="ba-settings-action flex-1 !m-0"
-                  disabled={!encryptionKeyReady || loading || !providerForm.name.trim() || !providerForm.endpoint.trim()}
-                  onClick={async () => {
-                    const updatePayload: { name?: string; endpoint?: string; api_key?: string; visibility?: string } = {
-                      name: providerForm.name.trim(),
-                      endpoint: providerForm.endpoint.trim(),
-                      visibility: providerForm.visibility || "private",
-                    };
-                    if (providerForm.api_key.trim()) {
-                      updatePayload.api_key = providerForm.api_key.trim();
-                    }
-                    await onUpdateAiProvider(editingProviderId, updatePayload);
-                    setProviderId(null);
-                    setProviderForm({ name: "", endpoint: "", api_key: "" });
-                  }}
-                >
-                  Save Changes
-                </button>
-                <button
-                  type="button"
-                  className="ba-settings-action is-secondary !m-0 px-4"
-                  onClick={() => {
-                    setProviderId(null);
-                    setProviderForm({ name: "", endpoint: "", api_key: "" });
-                  }}
-                >
-                  Cancel
-                </button>
-              </div>
+              {/* ───────── USAGE ANALYTICS ───────── */}
+              {activeTab === "usage" && (
+                <>
+                  <section className="ba-option-group">
+                    <h3 className="ba-option-title">今日预算进度（UTC {usageDate}）</h3>
+                    <div className="arona-progress-head">
+                      <span>已用 {formatUsd(usageSpentUsd)} / 预算 {formatUsd(usageBudgetUsd)}</span>
+                      <strong>{usageProgressPercent.toFixed(1)}%</strong>
+                    </div>
+                    <progress className="ba-progress" max={100} value={usageProgressPercent} />
+                    <p className="ba-help">剩余可用：{formatUsd(usageRemainingUsd)}</p>
+                    {limitsEnabled ? (
+                      <div className="ba-option-note">
+                        内置模型存在每日频率限额；在「API 与厂商」页签添加自有 API 密钥后即可绕过内置限流。
+                      </div>
+                    ) : null}
+                  </section>
+
+                  {userLimits && userLimits.enabled ? (
+                    <section className="ba-option-group">
+                      <h3 className="ba-option-title">资源配额</h3>
+                      <div className="arona-progress-head">
+                        <span>每日内置请求次数</span>
+                        <strong>{userLimits.current_daily_req} / {userLimits.max_daily_req}</strong>
+                      </div>
+                      <progress
+                        className="ba-progress"
+                        max={Math.max(1, userLimits.max_daily_req)}
+                        value={Math.min(userLimits.max_daily_req, userLimits.current_daily_req)}
+                      />
+
+                      <div className="arona-progress-head" style={{ marginTop: "0.9rem" }}>
+                        <span>附件存储空间</span>
+                        <strong>{userLimits.current_storage_mb.toFixed(1)} / {userLimits.max_storage_mb} MB</strong>
+                      </div>
+                      <progress
+                        className="ba-progress"
+                        max={Math.max(1, userLimits.max_storage_mb)}
+                        value={Math.min(userLimits.max_storage_mb, userLimits.current_storage_mb)}
+                      />
+                      <p className="ba-help">单文件上传上限：{userLimits.max_single_file_mb} MB</p>
+                    </section>
+                  ) : null}
+
+                  <section className="ba-option-group">
+                    <h3 className="ba-option-title">累计用量总览</h3>
+                    <div className="arona-stat-grid">
+                      <div className="arona-stat-tile">
+                        <span>总请求次数</span>
+                        <strong>{usage?.total_requests ?? 0}</strong>
+                      </div>
+                      <div className="arona-stat-tile">
+                        <span>累计 Tokens</span>
+                        <strong>{(usage?.total_tokens ?? 0).toLocaleString()}</strong>
+                      </div>
+                      <div className="arona-stat-tile">
+                        <span>累计估算费用</span>
+                        <strong>{formatUsd(usage?.total_cost_usd ?? 0)}</strong>
+                      </div>
+                    </div>
+
+                    <div className="arona-table-wrap" style={{ marginTop: "0.9rem" }}>
+                      <table className="arona-table">
+                        <thead>
+                          <tr>
+                            <th>模型</th>
+                            <th>Tokens</th>
+                            <th>费用 (USD)</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {usageRows.length === 0 ? (
+                            <tr>
+                              <td colSpan={3} className="arona-table-empty">暂无用量记录。</td>
+                            </tr>
+                          ) : (
+                            usageRows.map((item) => (
+                              <tr key={item.model}>
+                                <td className="arona-mono-text">{item.model}</td>
+                                <td>{item.total_tokens.toLocaleString()}</td>
+                                <td className="arona-mono-text">{formatUsd(item.cost_usd)}</td>
+                              </tr>
+                            ))
+                          )}
+                        </tbody>
+                      </table>
+                    </div>
+                  </section>
+                </>
+              )}
+
+              {/* ───────── ADVANCED & SYSTEM ───────── */}
+              {activeTab === "advanced" && (
+                <>
+                  <section className="ba-option-group">
+                    <h3 className="ba-option-title">文件与会话操作</h3>
+                    <div className="arona-row-actions">
+                      {onOpenAttachments ? (
+                        <button type="button" className="ba-button ba-button--secondary" onClick={onOpenAttachments}>
+                          <FolderOpen size={15} aria-hidden="true" />
+                          <span>对话附件管理</span>
+                        </button>
+                      ) : null}
+                      {onOpenLibrary ? (
+                        <button type="button" className="ba-button ba-button--secondary" onClick={onOpenLibrary}>
+                          <FolderOpen size={15} aria-hidden="true" />
+                          <span>打开资料库</span>
+                        </button>
+                      ) : null}
+                      {IS_DESKTOP_APP ? (
+                        <button type="button" className="ba-button ba-button--secondary" onClick={() => void openDesktopDataDir()}>
+                          <FolderOpen size={15} aria-hidden="true" />
+                          <span>打开本地数据目录</span>
+                        </button>
+                      ) : null}
+                      {onLogout && !IS_DESKTOP_APP ? (
+                        <button type="button" className="ba-button ba-button--outline arona-btn-warn" onClick={() => void onLogout()}>
+                          <LogOut size={15} aria-hidden="true" />
+                          <span>退出登录</span>
+                        </button>
+                      ) : null}
+                    </div>
+                  </section>
+
+                  <section className="ba-option-group">
+                    <h3 className="ba-option-title">图片压缩与附件请求模式</h3>
+                    <div className="ba-setting-row">
+                      <div className="ba-setting-row__label">
+                        <strong>高分辨率图片自动缩放</strong>
+                        <small>上传前按比例缩小超大图片，降低视觉模型 Token 消耗。</small>
+                      </div>
+                      <label className="ba-switch">
+                        <input
+                          type="checkbox"
+                          checked={imageCompressionEnabled}
+                          onChange={(event) => {
+                            const val = event.target.checked;
+                            setImageCompressionEnabled(val);
+                            void onSaveChatSettings({ image_compression_enabled: val });
+                          }}
+                        />
+                      </label>
+                    </div>
+
+                    {imageCompressionEnabled ? (
+                      <label className="ba-field">
+                        <span>图片最长边限制</span>
+                        <select
+                          className="ba-input"
+                          value={imageMaxDimension}
+                          onChange={(event) => {
+                            const val = Number(event.target.value);
+                            setImageMaxDimension(String(val));
+                            void onSaveChatSettings({ image_max_dimension: val });
+                          }}
+                        >
+                          <option value="1024">1024px（极速省流）</option>
+                          <option value="1536">1536px（紧凑）</option>
+                          <option value="2048">2048px（推荐默认）</option>
+                          <option value="4096">4096px（高细节）</option>
+                        </select>
+                      </label>
+                    ) : null}
+
+                    <div className="ba-field">
+                      <span>纯文本/代码附件发送方式</span>
+                      <div className="ba-option-choices" role="radiogroup" aria-label="文本附件发送方式">
+                        <label className="ba-radio">
+                          <input
+                            type="radio"
+                            name="text-extract-mode"
+                            checked={textFileExtractionMode === "xml"}
+                            onChange={() => {
+                              setTextFileExtractionMode("xml");
+                              void onSaveChatSettings({ text_file_extraction_mode: "xml" });
+                            }}
+                          />
+                          <span>提取正文以 XML 嵌入提示词（默认）</span>
+                        </label>
+                        <label className="ba-radio">
+                          <input
+                            type="radio"
+                            name="text-extract-mode"
+                            checked={textFileExtractionMode === "url"}
+                            onChange={() => {
+                              setTextFileExtractionMode("url");
+                              void onSaveChatSettings({ text_file_extraction_mode: "url" });
+                            }}
+                          />
+                          <span>保留为下载链接</span>
+                        </label>
+                      </div>
+                    </div>
+
+                    <div className="ba-field">
+                      <span>二进制附件载荷格式</span>
+                      <div className="ba-option-choices" role="radiogroup" aria-label="附件载荷格式">
+                        <label className="ba-radio">
+                          <input
+                            type="radio"
+                            name="attachment-mode"
+                            checked={attachmentMode === "url"}
+                            onChange={() => {
+                              setAttachmentMode("url");
+                              void onSaveChatSettings({ attachment_mode: "url" });
+                            }}
+                          />
+                          <span>标准 URL 模式（默认）</span>
+                        </label>
+                        <label className="ba-radio">
+                          <input
+                            type="radio"
+                            name="attachment-mode"
+                            checked={attachmentMode === "base64"}
+                            onChange={() => {
+                              setAttachmentMode("base64");
+                              void onSaveChatSettings({ attachment_mode: "base64" });
+                            }}
+                          />
+                          <span>直接 Base64 编码（适配无公网回调/内网中转）</span>
+                        </label>
+                      </div>
+                    </div>
+
+                    <div className="ba-setting-row">
+                      <div className="ba-setting-row__label">
+                        <strong>禁用 max_tokens / max_output_tokens 字段</strong>
+                        <small>某些严苛网关或新模型拒绝固定输出上限参数时可开启此项。</small>
+                      </div>
+                      <label className="ba-switch">
+                        <input
+                          type="checkbox"
+                          checked={disableMaxOutputTokens}
+                          onChange={(event) => {
+                            const val = event.target.checked;
+                            setDisableMaxOutputTokens(val);
+                            void onSaveChatSettings({ disable_max_output_tokens: val });
+                          }}
+                        />
+                      </label>
+                    </div>
+                  </section>
+
+                  <section className="ba-option-group">
+                    <h3 className="ba-option-title">数据校准与系统信息</h3>
+                    <p className="ba-help">
+                      若统计数字与历史对话不一致，可重新扫描数据库校准聚合用量。
+                    </p>
+                    <button
+                      type="button"
+                      className="ba-button ba-button--secondary"
+                      disabled={loading}
+                      onClick={() => setConfirmAction({ kind: "sync-usage" })}
+                    >
+                      <RefreshCw size={15} aria-hidden="true" />
+                      <span>重算用量统计</span>
+                    </button>
+
+                    <div className="ba-option-note" style={{ marginTop: "0.9rem" }}>
+                      <div><strong>运行模式：</strong><code>{IS_DESKTOP_APP ? "Windows 桌面客户端 (.exe)" : "Web / 浏览器模式"}</code></div>
+                      {DESKTOP_DATA_DIR ? (
+                        <div><strong>本地数据路径：</strong><code>{DESKTOP_DATA_DIR}</code></div>
+                      ) : null}
+                      <div><strong>实例 ID：</strong><code>{instanceId || "unknown"}</code></div>
+                      <div><strong>数据库架构版本：</strong><code>v{schemaVersion || "unknown"}</code></div>
+                    </div>
+                  </section>
+                </>
+              )}
             </div>
           </div>
-        )}
+        </div>
+      </BaDialog>
 
-        <footer className="ba-settings-footer">
-          <div className="next-settings-build"><span>Frontend: {buildHash} · {buildTime}</span><span>Backend: {backendBuildHash?.trim() || "unknown"} · {formatBuildTime(backendBuildTime?.trim() || "")}</span></div>
-          <button type="button" className="ba-settings-action next-confirm" onClick={onClose}>Done</button>
-        </footer>
-      </section>
-    </div>
+      {/* Edit Provider Native Modal */}
+      <BaDialog
+        open={Boolean(editingProviderId)}
+        title="编辑提供商"
+        closeLabel="关闭编辑提供商弹窗"
+        onClose={() => setEditingProviderId(null)}
+        footer={
+          <>
+            <button type="button" className="ba-button ba-button--secondary" onClick={() => setEditingProviderId(null)}>
+              取消
+            </button>
+            <button
+              type="button"
+              className="ba-button ba-button--accent"
+              disabled={!encryptionKeyReady || loading || !editProviderForm.name.trim() || !editProviderForm.endpoint.trim()}
+              onClick={async () => {
+                if (!editingProviderId) return;
+                const payload: {
+                  name?: string;
+                  endpoint?: string;
+                  api_key?: string;
+                  protocol?: AiProviderProtocol;
+                  visibility?: string;
+                } = {
+                  name: editProviderForm.name.trim(),
+                  endpoint: editProviderForm.endpoint.trim(),
+                  protocol: editProviderForm.protocol,
+                  visibility: editProviderForm.visibility,
+                };
+                if (editProviderForm.api_key.trim()) {
+                  payload.api_key = editProviderForm.api_key.trim();
+                }
+                await onUpdateAiProvider(editingProviderId, payload);
+                setEditingProviderId(null);
+              }}
+            >
+              保存修改
+            </button>
+          </>
+        }
+      >
+        <label className="ba-field">
+          <span>名称</span>
+          <input
+            className="ba-input"
+            value={editProviderForm.name}
+            onChange={(e) => setEditProviderForm({ ...editProviderForm, name: e.target.value })}
+          />
+        </label>
+        <label className="ba-field">
+          <span>API 协议</span>
+          <select
+            className="ba-input"
+            value={editProviderForm.protocol}
+            onChange={(e) =>
+              setEditProviderForm({ ...editProviderForm, protocol: e.target.value as AiProviderProtocol })
+            }
+          >
+            {PROVIDER_PROTOCOL_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="ba-field">
+          <span>接口地址</span>
+          <input
+            className="ba-input arona-mono-input"
+            value={editProviderForm.endpoint}
+            onChange={(e) => setEditProviderForm({ ...editProviderForm, endpoint: e.target.value })}
+          />
+        </label>
+        <label className="ba-field">
+          <span>新 API Key（留空则保持当前密钥不变）</span>
+          <div className="arona-key-input-wrap">
+            <input
+              type={showEditApiKey ? "text" : "password"}
+              className="ba-input arona-mono-input"
+              value={editProviderForm.api_key}
+              onChange={(e) => setEditProviderForm({ ...editProviderForm, api_key: e.target.value })}
+              placeholder="留空保持不变"
+            />
+            <button
+              type="button"
+              className="ba-button ba-button--ghost ba-button--icon ba-button--sm"
+              aria-label={showEditApiKey ? "隐藏密钥" : "显示密钥"}
+              onClick={() => setShowEditApiKey((v) => !v)}
+            >
+              {showEditApiKey ? <EyeOff size={15} aria-hidden="true" /> : <Eye size={15} aria-hidden="true" />}
+            </button>
+          </div>
+        </label>
+        {canManageAi ? (
+          <label className="ba-field">
+            <span>可见范围</span>
+            <select
+              className="ba-input"
+              value={editProviderForm.visibility}
+              onChange={(e) => setEditProviderForm({ ...editProviderForm, visibility: e.target.value })}
+            >
+              <option value="private">仅自己可见</option>
+              <option value="global">全局共享</option>
+            </select>
+          </label>
+        ) : null}
+      </BaDialog>
+
+      {/* Rename Workspace Native Modal */}
+      <BaDialog
+        open={Boolean(renameWsTarget)}
+        title="重命名工作区"
+        closeLabel="关闭重命名工作区弹窗"
+        onClose={() => setRenameWsTarget(null)}
+        footer={
+          <>
+            <button type="button" className="ba-button ba-button--secondary" onClick={() => setRenameWsTarget(null)}>
+              取消
+            </button>
+            <button
+              type="submit"
+              form="arona-rename-ws-form"
+              className="ba-button ba-button--accent"
+              disabled={!renameWsInput.trim()}
+            >
+              保存
+            </button>
+          </>
+        }
+      >
+        <form id="arona-rename-ws-form" onSubmit={(e) => void handleRenameWorkspaceSubmit(e)}>
+          <label className="ba-field">
+            <span>工作区名称</span>
+            <input
+              className="ba-input"
+              value={renameWsInput}
+              onChange={(e) => setRenameWsInput(e.target.value)}
+              maxLength={60}
+              autoFocus
+            />
+          </label>
+        </form>
+      </BaDialog>
+
+      {/* Confirm Destructive Action Native Modal */}
+      <BaConfirmDialog
+        open={Boolean(confirmAction)}
+        title={
+          confirmAction?.kind === "delete-provider"
+            ? "删除提供商"
+            : confirmAction?.kind === "delete-model"
+              ? "删除自定义模型"
+              : "重算用量统计"
+        }
+        message={
+          confirmAction?.kind === "delete-provider"
+            ? `确定要删除提供商「${confirmAction.provider.name}」吗？若仍有模型引用该提供商，请先删除对应模型。`
+            : confirmAction?.kind === "delete-model"
+              ? `确定要删除自定义模型「${confirmAction.model.name}」吗？`
+              : "此操作将重新扫描你的全部历史用量记录并校准统计总额，是否继续？"
+        }
+        confirmLabel={confirmAction?.kind === "sync-usage" ? "开始校准" : "确认删除"}
+        busy={confirmBusy}
+        onCancel={() => setConfirmAction(null)}
+        onConfirm={async () => {
+          if (!confirmAction) return;
+          setConfirmBusy(true);
+          try {
+            if (confirmAction.kind === "delete-provider") {
+              await onDeleteAiProvider(confirmAction.provider.id);
+            } else if (confirmAction.kind === "delete-model") {
+              await onDeleteAiModel(confirmAction.model.id);
+            } else {
+              await onSyncUsage();
+            }
+            setConfirmAction(null);
+          } finally {
+            setConfirmBusy(false);
+          }
+        }}
+      />
+    </>
   );
 };

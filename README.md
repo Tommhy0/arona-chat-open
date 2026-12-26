@@ -1,95 +1,124 @@
 English | [简体中文](README-cn.md)
 
-# 🌸 Arona Chat
+# Arona Chat — Windows Desktop Edition
 
 ![License](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)
+![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11%20x64-0078D6.svg)
+![UI](https://img.shields.io/badge/UI-BA%20Style%20Next%20v4.7-72DAFF.svg)
 
-AronaChat is a modern, high-performance AI chat application inspired by the Blue Archive “Shittim Chest” UI. It is built on a cloud-native serverless architecture, focusing on efficiency, scalability, and maintainability while keeping infrastructure complexity and operational costs low.
+**Arona Chat** is a standalone **Windows Desktop (`.exe`)** AI chat client inspired by the *Blue Archive* “Shittim Chest” interface. Double-click the `.exe` to launch immediately — **no web server, no browser tab, no Cloudflare deployment, and no Clerk login required**.
 
-Unlike traditional applications that rely on manually managed servers, AronaChat leverages the Cloudflare serverless ecosystem, including Workers, D1, R2, and Durable Objects, to provide serverless compute, persistent data storage, object storage, and stateful services. This architecture enables a lightweight yet flexible platform that can efficiently handle AI-powered conversations.
+All conversations, attachments, library files, usage analytics, and API keys are stored locally on your Windows machine, with API keys encrypted via Windows DPAPI (`safeStorage`).
 
-Built as a monorepo, AronaChat integrates frontend, backend, and infrastructure components into a unified development workflow. The project is designed with production-oriented principles, including extensibility, reliability, and cost efficiency.
+---
 
-While currently serving personal use and demo testers, AronaChat’s architecture is designed to support future growth into a larger-scale production service with minimal architectural changes.
+## ✨ Highlights
 
-## What's new in this fork
+- **🖥️ Native Windows `.exe` Release (Installer + Portable)**
+  - Zero cloud dependencies: embeds a local loopback multi-protocol LLM engine inside Electron.
+  - Offers both a standard Windows Setup installer (`Arona-Chat-*-win-x64-setup.exe`) and a zero-install single-file Portable executable (`Arona-Chat-*-win-x64-portable.exe`).
+  - API keys encrypted at rest with Windows DPAPI; local data stored cleanly in `%APPDATA%\Arona Chat\`.
+- **💙 Authentic Arona & Plana Dual Personas**
+  - Switch seamlessly between **Default**, **Arona (阿罗娜)**, and **Plana (普拉娜)** right from the workspace header without relabeling earlier replies.
+  - Refined character prompts balancing authentic *Blue Archive* Shittim Chest personality, natural Chinese/Japanese/English voice, and strict technical/coding/LaTeX reliability.
+- **🔑 15 Mainstream LLM Presets & Full Multi-Protocol Engine**
+  - Built-in one-click presets with **Live Connection Test** and **Upstream Model Fetch**:
+    - **Cloud APIs**: OpenRouter, OpenAI (Chat & Responses API), Anthropic Claude (native `x-api-key` + Extended Thinking), Google Gemini (native `x-goog-api-key` + `thought` stream), DeepSeek (full R1 `reasoning_content`), Alibaba DashScope (Qwen), Zhipu GLM, Moonshot (Kimi), Volcengine Ark (Doubao), SiliconFlow, xAI (Grok), Groq, Azure OpenAI, plus any custom relay.
+    - **Local Models**: Direct keyless connection to **Ollama** (`127.0.0.1:11434/v1`) and **LM Studio** (`127.0.0.1:1234/v1`).
+  - Automatic `/v1` endpoint normalization, accidental `Bearer ` prefix stripping, and provider-safe parameter filtering (no cross-provider HTTP 400 errors).
+- **🎨 Rebuilt UI with BA Style Next v4.7**
+  - Default animated geometric sky grid (static text, pause toggle, full `prefers-reduced-motion` support), unique `nulla2011/bluearchive-logo` brand mark, standalone top-right `.ba-quick` tool plate, 30° slanted starter cards, half-raised bottom dock with original layered icons, native `<dialog>` top-layer modals, and unmodified upstream `ba-click-fx` click feedback.
+  - Full usability upgrades: CJK IME composition guard, draft recovery on failed send, mid-stream Stop/Cancel, 1-click code & message copy, sidebar session search, `Ctrl + K` new chat shortcut, and local image/PDF/text attachment support.
 
-- **Persona switching:** select Arona, Plana, or the server default directly in the workspace. [Plana and local UI preview](docs/PLANA_PERSONA.md).
+---
 
-For a local UI trial after installing dependencies, run `npm run preview:local`. Preview replies are fixed examples, not model calls.
+## 🖼️ Screenshots
 
-- **BA Next frontend:** unified chat workspace, model switcher, session archive, persistent composer, fixed settings navigation, geometric decoration and reduced-motion support. [Design and testing guide](docs/BA_NEXT_FRONTEND.md).
-- **Dynamic Arona persona:** expanded identity, emotional transitions, multilingual behavior and task boundaries. [Persona guide](docs/ARONA_PERSONA.md).
-- **Persona Lab:** 12 synthetic multi-turn scenarios, multiple models, paired legacy/new prompts, blinded judging and an interactive HTML report. [Evaluation instructions](tools/persona-eval/README.md).
+### Home Workspace & 30° Starter Cards
+![Arona Chat BA Style Next Home](assets/screenshots/ba-next-home.png)
+
+### Chat Workspace & Multi-Model Responses
+![Arona Chat Conversation](assets/screenshots/ba-next-chat.png)
+
+### One-Click Mainstream LLM API Key Presets & Connection Test
+![Arona Chat API Providers](assets/screenshots/ba-next-providers.png)
+
+### Shittim Night Navy Theme
+![Arona Chat Night Navy](assets/screenshots/ba-next-night.png)
+
+---
+
+## 📥 Download & Run (Windows `.exe`)
+
+1. Download either artifact from the [GitHub Releases](../../releases) page (or build locally into `release/`):
+   - **`Arona-Chat-1.0.0-win-x64-setup.exe`** — Standard Windows installer with Start Menu & Desktop shortcuts.
+   - **`Arona-Chat-1.0.0-win-x64-portable.exe`** — Standalone portable `.exe`, double-click to run directly.
+2. Launch **Arona Chat** — it opens directly into the workspace with no login wall.
+3. Open **设置 (Settings) → API 与厂商**:
+   - Click any provider preset (e.g., OpenAI, Anthropic, Google Gemini, DeepSeek, OpenRouter, DashScope, Ollama).
+   - Paste your API key (optional for local Ollama / LM Studio) and click **测试连接 (Test Connection)**.
+   - Click **保存提供商 (Save Provider)**, then fetch or click a sample model to add it to your model list.
+4. Start chatting with **Arona** or **Plana**!
+
+> **Local Data Location**: `%APPDATA%\Arona Chat\` (accessible anytime via **设置 → 高级与数据 → 打开本地数据目录**).
+
+---
+
+## 🛠️ Build Windows `.exe` From Source
+
+### Prerequisites
+- Windows 10 / 11 (x64)
+- Node.js 20+ (recommended Node 22 / 24) & npm
+
+### Commands
+
+```powershell
+# 1. Install dependencies
+npm ci
+
+# 2. Run desktop app directly in development
+npm run dev:desktop
+
+# 3. Build Windows Setup .exe & Portable .exe into release/
+npm run build:win
+```
+
+Output artifacts will be generated in `release/`:
+- `release/Arona-Chat-1.0.0-win-x64-setup.exe`
+- `release/Arona-Chat-1.0.0-win-x64-portable.exe`
+- `release/SHA256SUMS.txt` (generated automatically in CI or via PowerShell `Get-FileHash`)
+
+Automated GitHub Releases are configured in [`.github/workflows/release-windows.yml`](.github/workflows/release-windows.yml) — pushing any tag matching `v*` (e.g. `git tag v1.0.0 && git push origin v1.0.0`) builds and attaches both `.exe` installers automatically.
+
+---
+
+## 🧪 Verification & Persona Lab
+
+- **Unit & Integration Tests**: Covers Arona/Plana prompt invariants, multi-protocol LLM request/SSE compatibility, and embedded desktop local server persistence (`tests/unit/*.test.ts`).
+- **Persona Evaluation Lab**: 12 multi-turn scenarios with A/B rubric evaluation ([`tools/persona-eval/README.md`](tools/persona-eval/README.md)):
 
 ```bash
 node tools/persona-eval/run.mjs --mock --out tmp/persona-demo
 node --test tools/persona-eval/evaluate.test.mjs
 ```
 
-Open `tmp/persona-demo/report.html` for an offline demonstration. Fixture scores are not real model measurements; actual evaluation requires explicitly configured models and `--live`.
+---
 
-## 🧠 System Architecture
+## 📁 Project Structure
 
-```mermaid
-graph TD
-    Client[Browser/Client] <-->|API Requests & SSE Streams| Worker[Cloudflare Worker]
-
-    Worker <-->|Auth/Config/Library| D1[(Cloudflare D1)]
-    Worker <-->|Attachment Storage/Proxy| R2[(Cloudflare R2)]
-    Worker <-->|Management/Orchestration| DO[Durable Objects]
-
-    DO <-->|SSE Event Stream/Persistence| Client
-    DO <-->|Session Metadata/History| D1
-    DO <-->|Call AI Inference| API[OpenRouter API]
+```text
+arona-chat-open/
+├── desktop/        # Electron main process, DPAPI local HTTP+SSE backend, Windows icon & builder config
+├── frontend/       # React + Vite + BA Style Next v4.7 UI
+├── backend/        # Shared Arona/Plana system prompts, multi-protocol LLM adapter (+ optional Cloudflare Worker)
+├── shared/         # Shared TypeScript types
+├── tests/          # Unit, desktop server integration, and Playwright browser tests
+└── tools/          # Arona Persona Lab A/B evaluation harness
 ```
 
-## 🧠 Highlights
+## License & Notice
 
-- 💰 **Real-time cost tracking** (tokens + USD usage)
-- 🧠 **Multi-model orchestration** via OpenRouter
-- 📡 **Stateful SSE streaming** with Durable Objects
-- 🧷 **Resilient connection layer** (auto recovery on disconnect)
-
-## 🖼️ Historical upstream screenshots
-
-> Arona Chat Interface | Ethereal Light Theme
-
-![Arona Chat Interface | Ethereal Light Theme](assets/screenshots/screenshot-1.png)
-
-> Arona Chat Interface | Blue Archive Theme
-
-![Arona Chat Interface | Blue Archive Theme](assets/screenshots/screenshot-2.png)
-
-## 🚀 Quick Start
-
-```bash
-npm install
-```
-
-```bash
-cp backend/.dev.vars.example backend/.dev.vars
-```
-
-```bash
-npm run dev
-```
-
-## 📁 Repository Status
-
-This is an independently developed public fork of [zhaozhuoran/arona-chat-open](https://github.com/zhaozhuoran/arona-chat-open), retaining the upstream license and backend architecture. This fork does not provide a newly deployed online demo.
-
-## 🤝 Contributions
-
-Issues are welcome for bug reports and feedback.
-
-## License
-
-Licensed under **GNU Affero General Public License v3**.
-See [LICENSE](LICENSE).
-
-## Resource Notice
-
-See [docs/RESOURCE_COPYRIGHT.md](docs/RESOURCE_COPYRIGHT.md)
-
-This is a fan-made project and is not affiliated with Blue Archive, NEXON, Nexon Games, or Yostar.
+- Licensed under **GNU Affero General Public License v3** — see [LICENSE](LICENSE).
+- Forked and expanded from [zhaozhuoran/arona-chat-open](https://github.com/zhaozhuoran/arona-chat-open).
+- Resource notice: see [docs/RESOURCE_COPYRIGHT.md](docs/RESOURCE_COPYRIGHT.md).
+- This is a fan-made project and is not affiliated with *Blue Archive*, NEXON, Nexon Games, or Yostar.

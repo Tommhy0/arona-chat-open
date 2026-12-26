@@ -16,6 +16,8 @@ import {
   loadInflightStream,
   isRecentUserMessage,
   consumeChatStream,
+  abortActiveChatStream,
+  API_URL,
   extractLastThinkingTopic,
   normalizeCursorSequence,
   persistInflightStream,
@@ -61,6 +63,7 @@ export interface ChatSliceActions {
   selectSession: (sessionId: string) => Promise<void>;
   clearSession: () => void;
   sendMessage: (content: string, attachments?: MessageAttachment[]) => Promise<void>;
+  stopStreaming: () => void;
   regenerateLastMessage: () => Promise<void>;
   reconnectStream: () => Promise<void>;
   waitForStreamCompletion: () => Promise<void>;
@@ -75,6 +78,8 @@ export interface ChatSliceActions {
 }
 
 export type ChatSlice = ChatSliceState & ChatSliceActions;
+
+let previewStreamCancelRequested = false;
 
 export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get) => ({
   sessions: [],
@@ -354,6 +359,7 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
   },
 
   clearSession: () => {
+    previewStreamCancelRequested = true;
     warnBudget(get());
     set({
       sessionId: null,
@@ -366,6 +372,55 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
       streamRecovery: null,
       streamFailure: null,
     });
+  },
+
+  stopStreaming: () => {
+    if (!get().sendingMessage) return;
+    previewStreamCancelRequested = true;
+    abortActiveChatStream();
+    const partial = get().streamingMessage;
+    const partialReasoning = get().streamingReasoning;
+    const currentSessionId = get().sessionId;
+    const token = get().token;
+    if (currentSessionId && !get().previewMode && token) {
+      void fetch(`${API_URL}/api/chat/stream/cancel`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ session_id: currentSessionId }),
+      }).catch(() => {});
+    }
+    const persona = get().streamingPersona ?? get().selectedPersona;
+    if (partial.trim() && currentSessionId) {
+      const partialMessage: Message = {
+        id: crypto.randomUUID(),
+        session_id: currentSessionId,
+        role: "assistant",
+        content: partial,
+        attachments: [],
+        created_at: Date.now(),
+        model: get().selectedModel,
+        persona,
+        reasoning_summary: partialReasoning.trim() || null,
+      };
+      set((state) => ({
+        messages: [...state.messages, partialMessage],
+        streamingMessage: "",
+        streamingReasoning: "",
+        streamingThinkingTopic: "",
+        sendingMessage: false,
+      }));
+    } else {
+      set({
+        streamingMessage: "",
+        streamingReasoning: "",
+        streamingThinkingTopic: "",
+        sendingMessage: false,
+      });
+    }
+    get().pushToast("已停止当前流式接收。", "info");
   },
 
   sendMessage: async (content, attachments = []) => {
@@ -402,12 +457,19 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
         streamRecovery: null,
         messages: [...state.messages, userMessage]
       }));
+      previewStreamCancelRequested = false;
       try {
         const responseText = previewPersonaReply(persona, PREVIEW_RESPONSE_TEXTS[Math.floor(Math.random() * PREVIEW_RESPONSE_TEXTS.length)]);
         let streamed = "";
         const chunkSize = 4;
         for (let i = 0; i < responseText.length; i += chunkSize) {
+          if (previewStreamCancelRequested) {
+            return;
+          }
           await new Promise<void>((resolve) => { window.setTimeout(resolve, PREVIEW_STREAM_CHUNK_DELAY_MS); });
+          if (previewStreamCancelRequested) {
+            return;
+          }
           streamed += responseText.slice(i, i + chunkSize);
           set({ streamingMessage: streamed });
         }

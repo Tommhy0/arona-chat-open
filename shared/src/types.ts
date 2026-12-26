@@ -164,10 +164,19 @@ export interface UsageSummary {
   by_model: UsageModelBreakdown[];
 }
 
+export type AiProviderProtocol =
+  | "auto"
+  | "openai-chat"
+  | "openai-responses"
+  | "anthropic"
+  | "gemini"
+  | "azure-openai";
+
 export interface AiProvider {
   id: string;
   name: string;
   endpoint: string;
+  protocol?: AiProviderProtocol;
   api_key_masked: string;
   is_built_in: boolean;
   owner_id: string | null;
@@ -175,6 +184,18 @@ export interface AiProvider {
   visibility: "private" | "global";
   created_at: number;
   updated_at: number;
+}
+
+export interface ProviderTestResult {
+  ok: boolean;
+  protocol: Exclude<AiProviderProtocol, "auto">;
+  resolved_endpoint: string;
+  status?: number;
+  latency_ms?: number;
+  model_count?: number;
+  models?: Array<{ id: string; name: string }>;
+  note?: string;
+  error?: string;
 }
 
 export interface AiModel {

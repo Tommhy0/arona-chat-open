@@ -41,3 +41,5 @@ backend/src/build-info.generated.ts
 
 # TMP
 tmp/
+release/
+desktop/build/

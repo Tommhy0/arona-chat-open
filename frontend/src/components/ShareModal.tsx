@@ -1,6 +1,7 @@
-import { useState, useEffect } from "react";
-import { Check, Copy, ExternalLink, Globe, Loader2, Trash2, X } from "lucide-react";
-import type { ChatShare, AppTheme } from "@arona-chat/shared";
+import { useEffect, useState } from "react";
+import { Check, Copy, ExternalLink, Globe, Trash2 } from "lucide-react";
+import type { AppTheme, ChatShare } from "@arona-chat/shared";
+import { BaDialog } from "./BaDialog";
 
 interface ShareModalProps {
   sessionId: string;
@@ -15,11 +16,11 @@ interface ShareModalProps {
 }
 
 const EXPIRE_OPTIONS = [
-  { label: "1 Hour", value: 3600 },
-  { label: "1 Day", value: 86400 },
-  { label: "7 Days (Default)", value: 604800 },
-  { label: "30 Days", value: 2592000 },
-  { label: "Never", value: null },
+  { label: "1 小时", value: 3600 },
+  { label: "1 天", value: 86400 },
+  { label: "7 天（默认）", value: 604800 },
+  { label: "30 天", value: 2592000 },
+  { label: "永不过期", value: null },
 ];
 
 export function ShareModal({
@@ -36,8 +37,6 @@ export function ShareModal({
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
   const [copiedToken, setCopiedToken] = useState<string | null>(null);
-
-  // Form options
   const [allowAttachments, setAllowAttachments] = useState(false);
   const [expiresInSeconds, setExpiresInSeconds] = useState<number | null>(604800);
 
@@ -47,17 +46,11 @@ export function ShareModal({
       try {
         setLoading(true);
         const data = await listShares(sessionId);
-        if (active) {
-          setShares(data);
-        }
+        if (active) setShares(data);
       } catch (err) {
-        if (active) {
-          pushToast(err instanceof Error ? err.message : "Failed to load shares", "error");
-        }
+        if (active) pushToast(err instanceof Error ? err.message : "加载分享链接失败", "error");
       } finally {
-        if (active) {
-          setLoading(false);
-        }
+        if (active) setLoading(false);
       }
     })();
     return () => {
@@ -74,9 +67,9 @@ export function ShareModal({
         expires_in_seconds: expiresInSeconds,
       });
       setShares((prev) => [newShare, ...prev]);
-      pushToast("Share link created successfully!", "success");
+      pushToast("已生成分享链接。", "success");
     } catch (err) {
-      pushToast(err instanceof Error ? err.message : "Failed to create share link", "error");
+      pushToast(err instanceof Error ? err.message : "生成分享链接失败", "error");
     } finally {
       setCreating(false);
     }
@@ -85,16 +78,13 @@ export function ShareModal({
   const handleToggleAttachments = async (share: ChatShare) => {
     try {
       const nextAllow = !share.allow_attachments;
-      await updateShare(share.token, {
-        allow_attachments: nextAllow,
-        theme: "ethereal-light",
-      });
+      await updateShare(share.token, { allow_attachments: nextAllow, theme: "ethereal-light" });
       setShares((prev) =>
-        prev.map((s) => (s.token === share.token ? { ...s, allow_attachments: nextAllow, theme: "ethereal-light" } : s))
+        prev.map((s) => (s.token === share.token ? { ...s, allow_attachments: nextAllow, theme: "ethereal-light" } : s)),
       );
-      pushToast("Share permissions updated.", "success");
+      pushToast("已更新附件访问权限。", "success");
     } catch (err) {
-      pushToast(err instanceof Error ? err.message : "Failed to update share", "error");
+      pushToast(err instanceof Error ? err.message : "更新分享设置失败", "error");
     }
   };
 
@@ -102,192 +92,146 @@ export function ShareModal({
     try {
       await deleteShare(token);
       setShares((prev) => prev.filter((s) => s.token !== token));
-      pushToast("Share link revoked.", "success");
+      pushToast("已撤销该分享链接。", "success");
     } catch (err) {
-      pushToast(err instanceof Error ? err.message : "Failed to revoke share link", "error");
+      pushToast(err instanceof Error ? err.message : "撤销失败", "error");
     }
   };
 
-  const getShareUrl = (token: string) => {
-    return `${window.location.origin}/share/${token}`;
-  };
+  const getShareUrl = (token: string) => `${window.location.origin}/share/${token}`;
 
   const copyToClipboard = (token: string) => {
-    const url = getShareUrl(token);
-    void navigator.clipboard.writeText(url);
+    void navigator.clipboard.writeText(getShareUrl(token));
     setCopiedToken(token);
-    pushToast("Link copied to clipboard!", "success");
-    setTimeout(() => {
-      setCopiedToken(null);
-    }, 2000);
+    pushToast("已复制分享链接。", "success");
+    window.setTimeout(() => setCopiedToken(null), 1800);
   };
 
   return (
-    <div className="ba-modal-backdrop ba-share-modal-backdrop" role="presentation" onClick={onClose}>
-      <div
-        className="ba-share-modal max-w-lg w-full !p-0 overflow-hidden rounded-2xl border border-[var(--arona-border-soft)] bg-[var(--arona-surface)] backdrop-blur-xl shadow-2xl animate-ba-modal-pop"
-        role="dialog"
-        aria-modal="true"
-        aria-label="Share Conversation"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <header className="flex items-center justify-between px-4 sm:px-6 py-4 border-b border-[var(--arona-border-soft)]">
-          <div className="flex items-center gap-2">
-            <Globe className="text-[var(--arona-primary)]" size={20} />
-            <h2 className="text-base sm:text-lg font-bold text-[var(--arona-text-p)]">Share Conversation</h2>
-          </div>
+    <BaDialog
+      open
+      title="分享对话"
+      subtitle={sessionTitle || "未命名对话"}
+      closeLabel="关闭分享弹窗"
+      onClose={onClose}
+      footer={
+        <>
+          <span className="ba-help" style={{ margin: 0 }}>访客仅可只读浏览公开快照</span>
+          <button type="button" className="ba-button ba-button--accent" onClick={onClose}>
+            完成
+          </button>
+        </>
+      }
+    >
+      <div className="ba-option-group">
+        <h3 className="ba-option-title">创建新的只读链接</h3>
+        <label className="ba-field">
+          <span>有效期</span>
+          <select
+            className="ba-input"
+            value={expiresInSeconds === null ? "null" : expiresInSeconds}
+            onChange={(e) => setExpiresInSeconds(e.target.value === "null" ? null : Number(e.target.value))}
+          >
+            {EXPIRE_OPTIONS.map((opt) => (
+              <option key={opt.label} value={opt.value === null ? "null" : opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <div className="ba-setting-row">
+          <label className="ba-switch">
+            <input
+              type="checkbox"
+              checked={allowAttachments}
+              onChange={(e) => setAllowAttachments(e.target.checked)}
+            />
+            <span>允许访客查看对话附件</span>
+          </label>
           <button
             type="button"
-            className="ba-ghost-btn flex items-center justify-center !p-1.5 rounded-lg text-[var(--arona-text-s)] hover:bg-[var(--arona-border-soft)]"
-            onClick={onClose}
-            aria-label="Close share dialog"
+            className={`ba-button${creating ? " ba-button--loading" : ""}`}
+            disabled={creating}
+            onClick={() => void handleCreate()}
           >
-            <X size={18} />
+            <Globe size={15} aria-hidden="true" />
+            <span>生成链接</span>
           </button>
-        </header>
-
-        <div className="p-4 sm:p-6 flex flex-col gap-5 overflow-y-auto max-h-[calc(85vh-65px)]">
-          <div>
-            <p className="text-xs font-semibold text-[var(--arona-text-s)] uppercase tracking-wider mb-1">
-              Conversation
-            </p>
-            <p className="text-sm font-bold text-[var(--arona-text-p)] truncate">{sessionTitle || "Untitled Chat"}</p>
-          </div>
-
-          {/* Share Creation Box */}
-          <div className="flex flex-col gap-4 p-3.5 sm:p-4 rounded-xl border border-[var(--arona-border-soft)] bg-[var(--arona-bg)]/60">
-            <h3 className="text-sm font-bold text-[var(--arona-text-p)]">Create New Share Link</h3>
-
-            <div>
-              <label className="text-xs font-medium text-[var(--arona-text-s)] mb-1 block">Expiration</label>
-              <select
-                className="w-full px-3 py-2 text-xs font-medium rounded-lg border border-[var(--arona-border-soft)] bg-[var(--arona-surface)] text-[var(--arona-text-p)] focus:outline-none focus:ring-2 focus:ring-[var(--arona-primary)]/20"
-                value={expiresInSeconds === null ? "null" : expiresInSeconds}
-                onChange={(e) =>
-                  setExpiresInSeconds(e.target.value === "null" ? null : Number(e.target.value))
-                }
-              >
-                {EXPIRE_OPTIONS.map((opt) => (
-                  <option key={opt.label} value={opt.value === null ? "null" : opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
-              <label className="flex items-center gap-2 cursor-pointer text-xs font-medium text-[var(--arona-text-p)]">
-                <input
-                  type="checkbox"
-                  className="rounded border-[var(--arona-border-soft)] text-[var(--arona-primary)] focus:ring-0"
-                  checked={allowAttachments}
-                  onChange={(e) => setAllowAttachments(e.target.checked)}
-                />
-                Allow visitors to view attachments
-              </label>
-
-              <button
-                type="button"
-                disabled={creating}
-                className="ba-primary-btn !py-2 !px-4 !text-xs font-bold flex items-center justify-center gap-1.5 self-end sm:self-auto w-full sm:w-auto"
-                onClick={handleCreate}
-              >
-                {creating ? <Loader2 size={14} className="animate-spin" /> : <Globe size={14} />}
-                <span>Generate Link</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Active Links List */}
-          <div className="flex flex-col gap-3">
-            <h3 className="text-xs font-bold text-[var(--arona-text-s)] uppercase tracking-wider">
-              Active Share Links ({shares.length})
-            </h3>
-
-            {loading ? (
-              <div className="flex items-center justify-center py-8 text-[var(--arona-text-s)]">
-                <Loader2 size={20} className="animate-spin" />
-              </div>
-            ) : shares.length === 0 ? (
-              <p className="text-xs text-[var(--arona-text-s)] italic py-2">
-                No active share links. Generate one above to share this conversation.
-              </p>
-            ) : (
-              <div className="flex flex-col gap-3">
-                {shares.map((share) => {
-                  const isExpired = share.expires_at && Date.now() > share.expires_at;
-                  return (
-                    <div
-                      key={share.token}
-                      className="p-3.5 rounded-xl border border-[var(--arona-border-soft)] bg-[var(--arona-bg)]/60 flex flex-col gap-2.5 shadow-sm"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <input
-                          type="text"
-                          readOnly
-                          className="flex-1 bg-[var(--arona-surface)] px-2.5 py-1.5 rounded-md text-xs font-mono text-[var(--arona-text-p)] border border-[var(--arona-border-soft)] select-all focus:outline-none"
-                          value={getShareUrl(share.token)}
-                        />
-                        <div className="flex items-center gap-1">
-                          <button
-                            type="button"
-                            className="ba-ghost-btn !p-1.5 rounded-md text-[var(--arona-text-s)] hover:text-[var(--arona-primary)] hover:bg-[var(--arona-surface)]"
-                            title="Copy link"
-                            onClick={() => copyToClipboard(share.token)}
-                          >
-                            {copiedToken === share.token ? <Check size={15} className="text-emerald-500" /> : <Copy size={15} />}
-                          </button>
-                          <a
-                            href={getShareUrl(share.token)}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="ba-ghost-btn !p-1.5 rounded-md text-[var(--arona-text-s)] hover:text-[var(--arona-primary)] hover:bg-[var(--arona-surface)] flex items-center justify-center"
-                            title="Open in new tab"
-                          >
-                            <ExternalLink size={15} />
-                          </a>
-                          <button
-                            type="button"
-                            className="ba-ghost-btn !p-1.5 rounded-md text-red-500 hover:bg-red-50"
-                            title="Revoke link"
-                            onClick={() => handleDelete(share.token)}
-                          >
-                            <Trash2 size={15} />
-                          </button>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center justify-between text-[0.75rem] text-[var(--arona-text-s)] pt-1 border-t border-[var(--arona-border-soft)]/50">
-                        <div className="flex items-center gap-3">
-                          <label className="flex items-center gap-1 cursor-pointer">
-                            <input
-                              type="checkbox"
-                              className="rounded text-[var(--arona-primary)] focus:ring-0"
-                              checked={share.allow_attachments}
-                              onChange={() => handleToggleAttachments(share)}
-                            />
-                            Attachments
-                          </label>
-                        </div>
-
-                        <div>
-                          {isExpired ? (
-                            <span className="text-red-500 font-semibold">Expired</span>
-                          ) : share.expires_at ? (
-                            <span>Expires: {new Date(share.expires_at).toLocaleDateString()}</span>
-                          ) : (
-                            <span className="text-emerald-600 font-medium">Never Expires</span>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
         </div>
       </div>
-    </div>
+
+      <div className="ba-option-group">
+        <h3 className="ba-option-title">已生效链接（{shares.length}）</h3>
+        {loading ? (
+          <p className="ba-help">正在加载链接…</p>
+        ) : shares.length === 0 ? (
+          <div className="ba-content-empty">暂无公开链接，点击上方「生成链接」创建。</div>
+        ) : (
+          <ul className="ba-content-list">
+            {shares.map((share) => {
+              const isExpired = Boolean(share.expires_at && Date.now() > share.expires_at);
+              return (
+                <li key={share.token} className="ba-content-row ba-content-row--accent arona-share-row">
+                  <div className="ba-content-row__body">
+                    <input
+                      type="text"
+                      readOnly
+                      className="ba-input arona-mono-input"
+                      value={getShareUrl(share.token)}
+                      onFocus={(e) => e.currentTarget.select()}
+                    />
+                    <div className="ba-content-row__meta">
+                      <label className="ba-switch" style={{ minHeight: 36 }}>
+                        <input
+                          type="checkbox"
+                          checked={share.allow_attachments}
+                          onChange={() => void handleToggleAttachments(share)}
+                        />
+                        <span>包含附件</span>
+                      </label>
+                      <span className={isExpired ? "ba-error" : "ba-help"} style={{ margin: 0 }}>
+                        {isExpired
+                          ? "已过期"
+                          : share.expires_at
+                            ? `到期时间：${new Date(share.expires_at).toLocaleDateString("zh-CN")}`
+                            : "永不过期"}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="arona-row-actions">
+                    <button
+                      type="button"
+                      className="ba-button ba-button--secondary ba-button--flat ba-button--sm"
+                      onClick={() => copyToClipboard(share.token)}
+                    >
+                      {copiedToken === share.token ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
+                      <span>{copiedToken === share.token ? "已复制" : "复制"}</span>
+                    </button>
+                    <a
+                      href={getShareUrl(share.token)}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="ba-button ba-button--white ba-button--flat ba-button--sm"
+                    >
+                      <ExternalLink size={14} aria-hidden="true" />
+                      <span>打开</span>
+                    </a>
+                    <button
+                      type="button"
+                      className="ba-button ba-button--outline ba-button--sm arona-btn-warn"
+                      onClick={() => void handleDelete(share.token)}
+                    >
+                      <Trash2 size={14} aria-hidden="true" />
+                      <span>撤销</span>
+                    </button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+    </BaDialog>
   );
 }

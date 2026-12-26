@@ -1,0 +1,18 @@
+{
+  "name": "@arona-chat/desktop",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Arona Chat Windows Desktop Edition (Electron + Embedded Multi-Provider Local Backend)",
+  "author": "Arona Chat Contributors",
+  "main": "dist/main.cjs",
+  "scripts": {
+    "build:code": "node scripts/build-desktop.mjs",
+    "make-icon": "node scripts/make-icon.mjs",
+    "dev": "npm run build:code && electron .",
+    "dist:win": "npm run build:code && electron-builder --win --x64 --config electron-builder.yml"
+  },
+  "devDependencies": {
+    "electron": "45.8.2",
+    "electron-builder": "^26.18.0"
+  }
+}

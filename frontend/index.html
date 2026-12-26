@@ -1,15 +1,18 @@
 <!doctype html>
-<html lang="en">
+<html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/jpeg" href="/ba/arona-logo.jpg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Arona Chat</title>
-    <!-- Preload and load Inter, Nunito Sans, and JetBrains Mono WebFonts -->
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Nunito+Sans:wght@400;600;700&display=swap" />
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&family=Nunito+Sans:wght@400;600;700&display=swap" rel="stylesheet" />
+    <!-- Strict ba-frontend-style-next 4.7.0 asset load order -->
+    <link rel="stylesheet" href="/ba-next/ba.css" />
+    <link rel="stylesheet" href="/ba-next/ba-content.css" />
+    <link rel="stylesheet" href="/ba-next/ba-variants.css" />
+    <link rel="stylesheet" href="/ba-next/ba-workspace.css" />
+    <link rel="stylesheet" href="/ba-next/ba-quick.css" />
+    <script src="/ba-next/ba-motion.js" defer></script>
+    <script type="module" src="/ba-next/ba-effects-upstream.js"></script>
   </head>
   <body>
     <div id="root"></div>

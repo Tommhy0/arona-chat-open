@@ -20,7 +20,7 @@ test('all 12 documented cases mapped, seed and generated turns distinguished',()
   assert.ok(scenarios.every(s=>s.turns.length>=2&&s.focus&&s.transition));
   assert.ok(scenarios.find(s=>s.id==='03-correction').seed.some(m=>m.role==='assistant'));
   const docs=readFileSync(new URL('../../docs/ARONA_PERSONA.md',import.meta.url),'utf8');
-  const table=docs.split('## Review checklist')[1].split('Structural regression')[0].split('\n').filter(l=>l.startsWith('|')&&!/^\|[ |:-]+$/.test(l));
+  const table=docs.split('## Review checklist')[1].split('Structural regression')[0].split(/\r?\n/).filter(l=>l.startsWith('|')&&!/^\|[ |:-]+$/.test(l));
   assert.equal(table.length,13); // header + 12
 });
 test('exact runtime old/raw new prompt extraction and stable legacy hash',()=>{

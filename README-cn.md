@@ -1,93 +1,124 @@
 [English](README.md) | 简体中文
 
-# 🌸 Arona Chat
+# Arona Chat — Windows 桌面客户端（.exe）
 
 ![License](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)
+![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11%20x64-0078D6.svg)
+![UI](https://img.shields.io/badge/UI-BA%20Style%20Next%20v4.7-72DAFF.svg)
 
-Arona Chat 是一个高性能 AI 聊天界面，灵感来自 _Blue Archive_ 中的 “Shittim Chest” UI。项目依托 Cloudflare 无服务器生态（Workers、D1、R2、Durable Objects），提供低成本且具备状态保持能力的聊天体验。
+**Arona Chat** 是一款灵感源自《蔚蓝档案》「什亭之匣」界面的 **Windows 原生桌面客户端（`.exe`）**。下载后双击即可运行——**无需部署网页服务器、无需 Cloudflare / Clerk 账号、无需打开浏览器**。
 
-## 本分支的新增功能
+所有聊天记录、工作区、附件资料库、Token 用量统计与 API 密钥均保存在本机，API 密钥默认通过 **Windows DPAPI（`safeStorage`）** 加密落盘。
 
-- **双人设切换**：顶部直接切换阿罗娜、普拉娜或服务器默认人设。参见[普拉娜和本机试玩](docs/PLANA_PERSONA.md)。
+---
 
-本机体验：安装依赖后，在根目录运行 `npm run preview:local`。预览只使用示例回复，无真实模型调用。
+## ✨ 核心特性
 
-- **BA Next 前端**：统一聊天工作区、模型切换、会话归档、持久输入区、固定设置侧栏、几何装饰及低动效模式。参见[前端设计与测试](docs/BA_NEXT_FRONTEND.md)。
-- **动态阿罗娜人设**：细化角色身份、情绪转换、语言及任务边界。参见[人设说明](docs/ARONA_PERSONA.md)。
-- **Persona Lab**：12 种合成多轮场景、多模型、新旧提示词配对、匿名评审与 HTML 报告。参见[评测工具使用说明](tools/persona-eval/README.md)。
+- **🖥️ 独立 Windows `.exe` 桌面发布版（安装版 + 绿色便携版）**
+  - 内置本地多协议大模型引擎，开箱即用，告别任何登录墙与云端部署步骤。
+  - 同时提供标准 Windows 安装程序（`Arona-Chat-*-win-x64-setup.exe`）与免安装单文件便携版（`Arona-Chat-*-win-x64-portable.exe`）。
+  - 所有本地数据集中存放于 `%APPDATA%\Arona Chat\`，可在设置中一键打开目录备份。
+- **💙 高贴合度阿罗娜 & 普拉娜双人设系统**
+  - 顶栏随时切换 **默认 / 阿罗娜 / 普拉娜**，仅作用于后续回复，不篡改历史对话人设标签。
+  - 深度打磨双角色系统提示词：保留阿罗娜的蓝天教室活力反差与草莓牛奶日常感、普拉娜的沉稳精确与克制冷幽默，自然中/日/英三语表达，同时保持严格的代码排错、数学 LaTeX 排版与事实核对边界。
+- **🔑 15 家主流大模型一键预设 & 全协议兼容**
+  - 内置 **一键填入预设 + 连通性测速 + 在线拉取模型列表**：
+    - **云端主流 API**：OpenRouter、OpenAI（Chat Completions & Responses API）、Anthropic Claude（原生 `x-api-key` + Extended Thinking）、Google Gemini（原生 `x-goog-api-key` + `thought` 思考流）、DeepSeek（完整解析 R1 `reasoning_content`）、通义千问（DashScope）、智谱 GLM、Moonshot（Kimi）、火山方舟（豆包）、硅基流动（SiliconFlow）、xAI（Grok）、Groq、Azure OpenAI，以及任意兼容中转站。
+    - **本机离线模型**：支持桌面直连免密 **Ollama**（`127.0.0.1:11434/v1`）与 **LM Studio**（`127.0.0.1:1234/v1`）。
+  - 自动补全 `/v1` 根地址路径、自动清理误粘贴的 `Bearer ` 前缀、自动隔离跨厂商不兼容字段，彻底避免 400 报错。
+- **🎨 严格遵循 BA Style Next v4.7 的桌面界面**
+  - 官方浅天蓝几何网格底纹（仅双层斜光微动、正文静止，支持暂停与系统减弱动态）、专属 `nulla2011/bluearchive-logo` 品牌标志、右上独立 AA `.ba-quick` 斜面工具卡、30° 快捷开场任务卡、半悬空蓝白分层图标底栏、原生 `<dialog>` 顶层弹窗与未修改上游 `ba-click-fx` 点击特效。
+  - 全面修复交互痛点：中文输入法选词防误发、发送失败草稿自动恢复、流式输出随时中止、代码块与用户消息一键复制、侧栏历史对话实时筛选、`Ctrl + K` 新建对话，以及本地图片/PDF/文本附件直传模型。
+
+---
+
+## 🖼️ 界面预览
+
+### 主界面与 30° 快捷开场任务卡
+![Arona Chat 主界面](assets/screenshots/ba-next-home.png)
+
+### 对话工作区与多模型流式输出
+![Arona Chat 对话界面](assets/screenshots/ba-next-chat.png)
+
+### 主流大模型 API 密钥一键预设与连通测试
+![Arona Chat API 厂商设置](assets/screenshots/ba-next-providers.png)
+
+### 什亭夜航深蓝模式
+![Arona Chat 夜航深蓝主题](assets/screenshots/ba-next-night.png)
+
+---
+
+## 📥 下载与使用（Windows `.exe`）
+
+1. 前往 [GitHub Releases](../../releases) 下载 Windows 发布包（或本地执行打包命令生成于 `release/` 目录）：
+   - **`Arona-Chat-1.0.0-win-x64-setup.exe`** — 标准 Windows 安装包（支持自定义安装路径、桌面与开始菜单快捷方式及完整卸载）。
+   - **`Arona-Chat-1.0.0-win-x64-portable.exe`** — 单文件绿色便携版，双击即用。
+2. 启动 **Arona Chat** 后将直接进入主对话界面，无需登录。
+3. 打开 **设置 → API 与厂商**：
+   - 点选任意主流厂商预设（如 DeepSeek、OpenAI、Anthropic、Google Gemini、OpenRouter、通义千问或本机 Ollama）。
+   - 粘贴 API 密钥（本机 Ollama / LM Studio 可留空），点击 **测试连接** 验证连通性。
+   - 点击 **保存提供商**，再点击 **拉取该厂商模型** 或下方常用模型快捷标签添加到模型列表。
+4. 返回主界面，选择 **阿罗娜** 或 **普拉娜** 即可开始对话！
+
+> **本地数据目录**：`%APPDATA%\Arona Chat\`（可随时在 **设置 → 高级与数据 → 打开本地数据目录** 中查看或备份）。
+
+---
+
+## 🛠️ 从源码自行打包 Windows `.exe`
+
+### 环境要求
+- Windows 10 / 11（64 位）
+- Node.js 20+（推荐 Node 22 / 24）与 npm
+
+### 构建命令
+
+```powershell
+# 1. 安装依赖
+npm ci
+
+# 2. 开发模式直接启动桌面窗口
+npm run dev:desktop
+
+# 3. 一键打包 Windows 安装版 (.exe) 与绿色便携版 (.exe) 到 release/
+npm run build:win
+```
+
+打包完成后可在 `release/` 目录获取：
+- `release/Arona-Chat-1.0.0-win-x64-setup.exe`
+- `release/Arona-Chat-1.0.0-win-x64-portable.exe`
+- `release/SHA256SUMS.txt`
+
+仓库已内置 GitHub Actions 自动发版流水线 [`.github/workflows/release-windows.yml`](.github/workflows/release-windows.yml)：推送 `v*` 标签（如 `git tag v1.0.0 && git push origin v1.0.0`）即可在云端自动构建并发布 Windows `.exe` Release。
+
+---
+
+## 🧪 测试与人设评测工具
+
+- **单元测试与桌面服务端集成测试**：覆盖阿罗娜/普拉娜提示词回归、多厂商 API 协议与 SSE 流解析、桌面本地后端持久化与附件流转（`tests/unit/*.test.ts`）。
+- **Persona Lab 人设评测**：12 组多轮场景 A/B 对比与报告生成（见 [`tools/persona-eval/README.md`](tools/persona-eval/README.md)）：
 
 ```bash
 node tools/persona-eval/run.mjs --mock --out tmp/persona-demo
 node --test tools/persona-eval/evaluate.test.mjs
 ```
 
-打开 `tmp/persona-demo/report.html` 查看离线演示。模拟分数不代表实际模型表现；真实评测须显式配置模型并使用 `--live`。
+---
 
-## 🧠 系统架构
+## 📁 目录结构
 
-```mermaid
-graph TD
-    Client[客户端] <-->|API 请求 & SSE 流| Worker[Cloudflare Worker]
-
-    Worker <-->|鉴权/配置/数据| D1[(Cloudflare D1)]
-    Worker <-->|附件存储/代理| R2[(Cloudflare R2)]
-    Worker <-->|管理/编排| DO[Durable Objects]
-
-    DO <-->|SSE 事件流/持久化| Client
-    DO <-->|会话元数据/历史记录| D1
-    DO <-->|调用 AI 推理| API[OpenRouter API]
+```text
+arona-chat-open/
+├── desktop/        # Electron 主进程、Windows DPAPI 本地后端、图标生成与 exe 打包配置
+├── frontend/       # React + Vite + BA Style Next v4.7 界面
+├── backend/        # 阿罗娜/普拉娜提示词、多协议大模型适配层（兼保留可选 Cloudflare Worker 代码）
+├── shared/         # 前后端共享 TypeScript 类型定义
+├── tests/          # 单元测试、桌面本地后端集成测试与 Playwright 多视口验证
+└── tools/          # Arona Persona Lab 人设评测工具
 ```
 
-## 🧠 亮点特性
+## 开源协议与声明
 
-- 💰 **实时成本追踪**（tokens + USD 用量统计）
-- 🧠 **多模型编排**（基于 OpenRouter）
-- 📡 **有状态 SSE 流式输出**（Durable Objects 支持）
-- 🧷 **高可靠连接层**（断线自动恢复）
-
-## 🖼️ 上游历史截图
-
-![Arona Chat Ethereal Light 主题](assets/screenshots/screenshot-1.png)
-
-![Arona Chat Blue Archive 主题](assets/screenshots/screenshot-2.png)
-
-
-## 🚀 快速开始
-
-```bash
-npm install
-```
-
-```bash
-cp backend/.dev.vars.example backend/.dev.vars
-```
-
-```bash
-npm run dev
-```
-
-## 🌟 项目来源
-
-本项目作为 Hack Club Stardance 的一部分开发。
-
-项目页面：[https://stardance.hackclub.com/projects/17862](https://stardance.hackclub.com/projects/17862)
-
-## 📁 仓库状态
-
-这是 [zhaozhuoran/arona-chat-open](https://github.com/zhaozhuoran/arona-chat-open) 的独立公开 fork，保留上游授权与原有后端架构。此 fork 未部署新的在线演示。
-
-## 🤝 贡献方式
-
-欢迎通过 Issue 提交 bug 报告与反馈。
-Pull Request 并不是本仓库的主要开发方式。
-
-## 许可证
-
-采用 **GNU Affero General Public License v3** 许可协议。
-详见 [LICENSE](LICENSE)。
-
-## 资源说明
-
-详见 [docs/RESOURCE_COPYRIGHT.md](docs/RESOURCE_COPYRIGHT.md)
-
-本项目为粉丝向作品，与 Blue Archive、NEXON、Nexon Games 或 Yostar 无任何官方关联。
+- 本项目采用 **GNU Affero General Public License v3** 许可协议，详见 [LICENSE](LICENSE)。
+- 基于 [zhaozhuoran/arona-chat-open](https://github.com/zhaozhuoran/arona-chat-open) 独立开发与桌面化重构。
+- 资源版权声明见 [docs/RESOURCE_COPYRIGHT.md](docs/RESOURCE_COPYRIGHT.md)。
+- 本项目为粉丝向作品，与《蔚蓝档案》（Blue Archive）、NEXON、Nexon Games 或 Yostar 无任何官方关联。

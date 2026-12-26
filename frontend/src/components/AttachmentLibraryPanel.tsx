@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { Download, ExternalLink, RefreshCw, Trash2, X } from "lucide-react";
+import { Download, ExternalLink, RefreshCw, Trash2 } from "lucide-react";
 import type { AttachmentLibraryItem } from "../store/useStore";
+import { BaConfirmDialog, BaDialog } from "./BaDialog";
 
 type AttachmentLibraryPanelProps = {
   open: boolean;
@@ -13,28 +14,21 @@ type AttachmentLibraryPanelProps = {
 
 const formatTime = (value: number): string => {
   const timestamp = Number(value);
-  if (!Number.isFinite(timestamp) || timestamp <= 0) {
-    return "Unknown time";
-  }
-  return new Date(timestamp).toLocaleString(undefined, {
+  if (!Number.isFinite(timestamp) || timestamp <= 0) return "未知时间";
+  return new Date(timestamp).toLocaleString("zh-CN", {
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
     hour: "2-digit",
     minute: "2-digit",
-    second: "2-digit",
     hour12: false,
   });
 };
 
 const formatSize = (size: number): string => {
   const value = Math.max(0, Number(size) || 0);
-  if (value < 1024) {
-    return `${value} B`;
-  }
-  if (value < 1024 * 1024) {
-    return `${(value / 1024).toFixed(1)} KB`;
-  }
+  if (value < 1024) return `${value} B`;
+  if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`;
   return `${(value / (1024 * 1024)).toFixed(1)} MB`;
 };
 
@@ -47,76 +41,105 @@ export const AttachmentLibraryPanel = ({
   onDeleteAttachment,
 }: AttachmentLibraryPanelProps) => {
   const [busyId, setBusyId] = useState<string | null>(null);
-
-  if (!open) {
-    return null;
-  }
+  const [confirmTarget, setConfirmTarget] = useState<AttachmentLibraryItem | null>(null);
 
   return (
-    <div className="ba-modal-backdrop ba-panel-backdrop" role="presentation" onClick={onClose}>
-      <section className="ba-panel-modal ba-attachment-library-panel" role="dialog" aria-modal="true" aria-label="Attachments" onClick={(event) => event.stopPropagation()}>
-        <header className="ba-attachment-library-header">
-          <div>
-            <p>Attachments</p>
-            <span>Uploaded files used in conversations</span>
-          </div>
-          <div className="ba-attachment-library-header-actions">
-            <button type="button" onClick={() => void onRefresh()} aria-label="Refresh attachments" disabled={loading}>
-              <RefreshCw size={16} />
+    <>
+      <BaDialog
+        open={open}
+        title="对话附件"
+        subtitle="各历史会话中上传的图片与文件"
+        wide
+        closeLabel="关闭附件管理"
+        onClose={onClose}
+        footer={
+          <>
+            <button
+              type="button"
+              className="ba-button ba-button--secondary"
+              disabled={loading}
+              onClick={() => void onRefresh()}
+            >
+              <RefreshCw size={15} aria-hidden="true" />
+              <span>刷新列表</span>
             </button>
-            <button type="button" onClick={onClose} aria-label="Close attachments">
-              <X size={18} />
+            <button type="button" className="ba-button ba-button--accent" onClick={onClose}>
+              完成
             </button>
+          </>
+        }
+      >
+        {attachments.length === 0 ? (
+          <div className="ba-content-empty">
+            {loading ? "正在加载附件列表…" : "暂未上传任何对话附件。"}
           </div>
-        </header>
+        ) : (
+          <ul className="ba-content-list">
+            {attachments.map((att, idx) => {
+              const deleting = busyId === att.id;
+              return (
+                <li key={att.id} className="ba-content-row ba-content-row--accent">
+                  <span className="ba-content-row__code">{String(idx + 1).padStart(2, "0")}</span>
+                  <div className="ba-content-row__body">
+                    <h3 title={att.file_name}>{att.file_name}</h3>
+                    <p>
+                      {att.mime_type} · {formatSize(att.size)} · {formatTime(att.created_at)}
+                    </p>
+                  </div>
+                  <div className="arona-row-actions">
+                    <a
+                      href={att.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="ba-button ba-button--secondary ba-button--flat ba-button--sm"
+                    >
+                      <ExternalLink size={14} aria-hidden="true" />
+                      <span>预览</span>
+                    </a>
+                    <a
+                      href={att.url}
+                      download={att.file_name}
+                      className="ba-button ba-button--white ba-button--flat ba-button--sm"
+                    >
+                      <Download size={14} aria-hidden="true" />
+                      <span>下载</span>
+                    </a>
+                    <button
+                      type="button"
+                      className="ba-button ba-button--outline ba-button--sm arona-btn-warn"
+                      disabled={deleting}
+                      onClick={() => setConfirmTarget(att)}
+                    >
+                      <Trash2 size={14} aria-hidden="true" />
+                      <span>{deleting ? "删除中…" : "删除"}</span>
+                    </button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </BaDialog>
 
-        <div className="ba-attachment-library-list">
-          {attachments.length === 0 && <p className="ba-muted-text">{loading ? "Loading attachments..." : "No uploaded attachments yet."}</p>}
-          {attachments.map((attachment) => {
-            const deleting = busyId === attachment.id;
-            return (
-              <div key={attachment.id} className="ba-attachment-library-item">
-                <div className="ba-attachment-library-item-meta">
-                  <p title={attachment.file_name}>{attachment.file_name}</p>
-                  <span>{formatTime(attachment.created_at)}</span>
-                  <span>
-                    {attachment.mime_type} · {formatSize(attachment.size)}
-                  </span>
-                </div>
-                <div className="ba-attachment-library-item-actions">
-                  <a href={attachment.url} target="_blank" rel="noreferrer" aria-label={`Preview ${attachment.file_name}`}>
-                    <ExternalLink size={14} />
-                    <span>Preview</span>
-                  </a>
-                  <a href={attachment.url} download={attachment.file_name} aria-label={`Download ${attachment.file_name}`}>
-                    <Download size={14} />
-                    <span>Download</span>
-                  </a>
-                  <button
-                    type="button"
-                    disabled={deleting}
-                    onClick={() => {
-                      const confirmed = window.confirm(
-                        "Delete this attachment?\n\nThis will remove the file from related conversation messages, but it will not delete the conversations.",
-                      );
-                      if (!confirmed) {
-                        return;
-                      }
-                      setBusyId(attachment.id);
-                      void onDeleteAttachment(attachment.id).finally(() => {
-                        setBusyId((current) => (current === attachment.id ? null : current));
-                      });
-                    }}
-                  >
-                    <Trash2 size={14} />
-                    <span>{deleting ? "Deleting..." : "Delete"}</span>
-                  </button>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </section>
-    </div>
+      <BaConfirmDialog
+        open={Boolean(confirmTarget)}
+        title="删除附件"
+        message={`确定要删除「${confirmTarget?.file_name || ""}」吗？该文件会从关联消息中移除，但不会删除对话记录本身。`}
+        confirmLabel="确认删除"
+        busy={Boolean(confirmTarget && busyId === confirmTarget.id)}
+        onCancel={() => setConfirmTarget(null)}
+        onConfirm={async () => {
+          if (!confirmTarget) return;
+          const id = confirmTarget.id;
+          setBusyId(id);
+          try {
+            await onDeleteAttachment(id);
+            setConfirmTarget(null);
+          } finally {
+            setBusyId((current) => (current === id ? null : current));
+          }
+        }}
+      />
+    </>
   );
 };

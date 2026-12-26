@@ -11,18 +11,14 @@ type AuthPanelProps = {
 
 type ClerkMode = "signin" | "signup";
 
-
 const clerkAppearance = {
   variables: {
     colorPrimary: "#72DAFF",
-    colorText: "#0F172A",
+    colorText: "#2D4664",
     colorBackground: "transparent",
   },
   elements: {
-    card: {
-      boxShadow: "none",
-      backgroundColor: "transparent",
-    },
+    card: { boxShadow: "none", backgroundColor: "transparent" },
     header: { display: "none" },
     footer: { display: "none" },
   },
@@ -35,21 +31,28 @@ export const AuthPanel = ({ loading, previewAvailable, onPasswordLogin }: AuthPa
   const isClerkAvailable = Boolean(clerk);
 
   return (
-    <div className="ba-auth-screen">
-      <div className="ba-auth-card">
-        <img src="/ba/arona-logo.jpg" alt="Arona" className="ba-auth-avatar" />
-        <h1>Arona</h1>
-        <p>SCHALE TERMINAL</p>
+    <div className="arona-auth-screen">
+      <section className="ba-panel arona-auth-card" aria-label="登录 Arona Chat">
+        <div className="arona-auth-logo-wrap">
+          <img
+            data-ba-brand-logo="true"
+            src="/ba-next/brand-logo/arona-chat-logo.png"
+            alt="Arona Chat"
+            className="arona-auth-logo"
+          />
+        </div>
+        <p className="ba-eyebrow" style={{ textAlign: "center" }}>SHITTIM CHEST · SCHALE TERMINAL</p>
 
-        {previewAvailable && (
-          <>
-            <div className="ba-auth-preview-notice">
-              ⚠ Preview build — enter the preview password to explore.
+        {previewAvailable ? (
+          <div className="arona-auth-preview-block">
+            <div className="ba-option-note">
+              本地预览构建 — 输入预览访问密码即可体验完整界面与人设切换（不连接远端模型）。
             </div>
-            <div className="ba-auth-field" style={{ width: "100%", marginTop: "0.5rem" }}>
-              <span>Access Password</span>
+            <label className="ba-field">
+              <span>访问密码</span>
               <input
                 type="password"
+                className="ba-input"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 onKeyDown={(e) => {
@@ -57,73 +60,59 @@ export const AuthPanel = ({ loading, previewAvailable, onPasswordLogin }: AuthPa
                     void onPasswordLogin(password);
                   }
                 }}
-                placeholder="••••••••"
+                placeholder="输入预览访问密码"
                 disabled={loading}
               />
-            </div>
+            </label>
             <button
               type="button"
-              className="ba-auth-button primary"
-              style={{ width: "100%" }}
+              className="ba-button ba-button--block"
               disabled={loading || !password.trim()}
               onClick={() => void onPasswordLogin(password)}
             >
-              <Lock size={16} />
-              <span>Enter Schale Terminal</span>
+              <Lock size={16} aria-hidden="true" />
+              <span>进入什亭之匣终端</span>
             </button>
-            {!isClerkAvailable && <small style={{ marginTop: "0.5rem", opacity: 0.7 }}>Passkey and Clerk login are disabled in this preview build.</small>}
-          </>
-        )}
+            {!isClerkAvailable ? (
+              <p className="ba-help" style={{ textAlign: "center", marginTop: "0.6rem" }}>
+                当前为纯前端预览模式，Clerk 账号认证已禁用。
+              </p>
+            ) : null}
+          </div>
+        ) : null}
 
-        {isClerkAvailable && (
-          <>
-            <div className="ba-auth-divider" style={{ width: "100%", height: "1px", background: "rgba(15, 23, 42, 0.08)", margin: "1rem 0" }} />
-            <div className="ba-auth-tabs" style={{ display: "flex", width: "100%", gap: "0.5rem", marginBottom: "0.5rem" }}>
-              <button
-                type="button"
-                className={`ba-auth-tab ${clerkMode === "signin" ? "active" : ""}`}
-                style={{
-                  flex: 1,
-                  padding: "0.5rem",
-                  borderRadius: "8px",
-                  border: "1px solid var(--arona-border-soft)",
-                  background: clerkMode === "signin" ? "#72DAFF" : "transparent",
-                  color: "#2D4664",
-                  fontWeight: 600,
-                  cursor: "pointer",
-                }}
-                onClick={() => setClerkMode("signin")}
-              >
-                Sign In
-              </button>
-              <button
-                type="button"
-                className={`ba-auth-tab ${clerkMode === "signup" ? "active" : ""}`}
-                style={{
-                  flex: 1,
-                  padding: "0.5rem",
-                  borderRadius: "8px",
-                  border: "1px solid var(--arona-border-soft)",
-                  background: clerkMode === "signup" ? "#72DAFF" : "transparent",
-                  color: "#2D4664",
-                  fontWeight: 600,
-                  cursor: "pointer",
-                }}
-                onClick={() => setClerkMode("signup")}
-              >
-                Sign Up
-              </button>
+        {isClerkAvailable ? (
+          <div className="arona-auth-clerk-block">
+            <div className="ba-radio-group--segment ba-radio-group--block" role="radiogroup" aria-label="登录或注册">
+              <label className="ba-radio ba-radio--segment">
+                <input
+                  type="radio"
+                  name="clerk-mode"
+                  checked={clerkMode === "signin"}
+                  onChange={() => setClerkMode("signin")}
+                />
+                <span>登录</span>
+              </label>
+              <label className="ba-radio ba-radio--segment">
+                <input
+                  type="radio"
+                  name="clerk-mode"
+                  checked={clerkMode === "signup"}
+                  onChange={() => setClerkMode("signup")}
+                />
+                <span>注册</span>
+              </label>
             </div>
-            <div className="clerk-signin-wrapper">
+            <div className="arona-clerk-mount">
               {clerkMode === "signin" ? (
                 <SignIn routing="virtual" appearance={clerkAppearance} />
               ) : (
                 <SignUp routing="virtual" appearance={clerkAppearance} />
               )}
             </div>
-          </>
-        )}
-      </div>
+          </div>
+        ) : null}
+      </section>
     </div>
   );
 };

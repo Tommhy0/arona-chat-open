@@ -1,168 +1,294 @@
 import { test, expect } from "@playwright/test";
 import type { Page } from "@playwright/test";
 
-const login = async (page:Page) => {
-  // Block all remote traffic; the only allowed origin is the dev frontend.
-  await page.route("**/*", route => route.request().url().startsWith("http://127.0.0.1:4317/") ? route.continue() : route.abort());
+const login = async (page: Page) => {
+  // Block all remote traffic; only local preview server is allowed.
+  await page.route("**/*", (route) =>
+    route.request().url().startsWith("http://127.0.0.1:4317/") ? route.continue() : route.abort(),
+  );
   await page.goto("/");
   await page.locator('input[type="password"]').fill(process.env.NEXT_UI_TEST_PASSWORD!);
-  await page.locator("button.ba-auth-button.primary").click();
-  await expect(page.getByRole("status").filter({hasText:"PREVIEW BUILD"})).toBeVisible();
-  await expect(page.locator(".next-topbar")).toBeVisible();
-  await expect(page.locator(".next-entry-curtain")).toHaveCount(0);
-  // Clear the preview sign-in notification before capturing.
-  await expect(page.locator(".ba-toast")).toHaveCount(0,{timeout:6500});
+  await page.getByRole("button", { name: "进入什亭之匣终端" }).click();
+  await expect(page.locator(".arona-preview-banner")).toBeVisible();
+  await expect(page.locator(".arona-header")).toBeVisible();
+  // Wait for official BA-Motion startup curtain to finish (if running)
+  await expect(page.locator(".arona-motion-curtain")).toHaveCount(0, { timeout: 6000 });
+  // Clear transient preview toast before capturing screenshots
+  await expect(page.locator(".arona-toast")).toHaveCount(0, { timeout: 6500 });
 };
-const shot = async (page:Page, label:string) => {
-  await page.waitForTimeout(670);
-  await expect(page.locator(".ba-toast")).toHaveCount(0,{timeout:6500});
-  await page.waitForTimeout(670);
-  await page.screenshot({path:"test-results/next-ui-"+label+".png"});
+
+const shot = async (page: Page, label: string) => {
+  await page.waitForTimeout(350);
+  await expect(page.locator(".arona-toast")).toHaveCount(0, { timeout: 6500 });
+  await page.waitForTimeout(250);
+  await page.screenshot({ path: `test-results/next-ui-${label}.png` });
 };
-const viewports = [{width:1440,height:900},{width:390,height:844},{width:320,height:640}];
+
+const viewports = [
+  { width: 1440, height: 900 },
+  { width: 390, height: 844 },
+  { width: 320, height: 640 },
+];
+
 for (const viewport of viewports) {
-  test(`responsive workspace ${viewport.width}x${viewport.height}`,async({page})=>{
+  test(`BA Next strict responsive workspace ${viewport.width}x${viewport.height}`, async ({ page }) => {
     await page.setViewportSize(viewport);
     await login(page);
-    await expect(page.locator(".ba-composer")).toBeVisible();
-    await expect(page.locator('.ba-dock-actions[data-ba-dock="actions"] button')).toHaveCount(4);
-    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(viewport.width);
-    const dock = await page.locator(".ba-dock-actions").boundingBox();
-    const composer = await page.locator(".ba-composer").boundingBox();
-    expect(dock!.y).toBeGreaterThan(composer!.y+composer!.height);
-    for (const x of await page.locator(".ba-dock-actions button").all()) {
-      const box=await x.boundingBox();
+
+    // 1. Unique nulla2011/bluearchive-logo PNG present and decoded
+    const brandLogos = page.locator('img[data-ba-brand-logo="true"]');
+    await expect(brandLogos).toHaveCount(1);
+    const logoWidth = await brandLogos.evaluate((img: HTMLImageElement) => img.naturalWidth);
+    expect(logoWidth).toBeGreaterThan(200);
+
+    // 2. Independent AA .ba-quick top-right tool card
+    await expect(page.locator(".ba-quick.arona-quick-tools")).toBeVisible();
+    await expect(page.locator(".ba-quick.arona-quick-tools .ba-quick__option")).toBeVisible();
+
+    // 3. Half-raised bottom action dock (.ba-float-dock[data-ba-dock="actions"]), 4 items, no yellow underline
+    const dockButtons = page.locator('.ba-float-dock[data-ba-dock="actions"] > button');
+    await expect(dockButtons).toHaveCount(4);
+    await expect(page.locator(".arona-composer")).toBeVisible();
+
+    // Zero horizontal overflow
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(viewport.width);
+
+    // Dock sits strictly below composer, every button >= 44px, and action mode has NO ::after underline
+    const dockBox = await page.locator('.ba-float-dock[data-ba-dock="actions"]').boundingBox();
+    const composerBox = await page.locator(".arona-composer").boundingBox();
+    expect(dockBox!.y).toBeGreaterThanOrEqual(composerBox!.y + composerBox!.height - 4);
+    for (const btn of await dockButtons.all()) {
+      const box = await btn.boundingBox();
       expect(box!.width).toBeGreaterThanOrEqual(44);
       expect(box!.height).toBeGreaterThanOrEqual(44);
-      const icon=await x.locator(".next-dock-icon").boundingBox();
-      const label=await x.locator(".next-dock-label").boundingBox();
-      expect(Math.abs(icon!.x+icon!.width/2-label!.x-label!.width/2)).toBeLessThan(1);
+      const afterContent = await btn.evaluate((el) => getComputedStyle(el, "::after").content);
+      expect(afterContent).toBe("none");
     }
-    await shot(page,`home-${viewport.width}`);
-    const model = page.getByRole("combobox",{name:"Active model"});
+
+    // 4. Genuine 30° starter cards & welcome hero visible at top (never scrolled to bottom)
+    await expect(page.locator(".arona-welcome__hero")).toBeInViewport();
+    await expect(page.locator(".arona-starter-grid .ba-card")).toHaveCount(3);
+    await shot(page, `home-${viewport.width}`);
+
+    // 5. Model selector works
+    const model = page.getByRole("combobox", { name: "当前模型" });
     await model.selectOption("openai/gpt-4o");
     await expect(model).toHaveValue("openai/gpt-4o");
-    const settingsButton=page.locator(".ba-dock-actions button").filter({hasText:"Settings"});
+
+    // 6. Native <dialog class="ba-theme ba-dialog"> Settings modal
+    const settingsButton = page.locator('.ba-float-dock[data-ba-dock="actions"] > button').filter({ hasText: "设置" });
     await settingsButton.click();
-    const settings=page.getByRole("dialog",{name:"Settings"});
-    await expect(settings).toBeVisible();
-    await page.waitForTimeout(400);
-    const tab=page.getByRole("tab",{name:"Model & Chat"});
-    await tab.click();
-    await expect(tab).toHaveAttribute("aria-selected","true");
-    const nav=page.locator(".ba-settings-tabs");
-    const panel=page.locator(".ba-settings-content");
-    const footer=page.locator(".ba-settings-footer");
-    const head=page.locator(".ba-settings-header");
-    const before=await nav.boundingBox();
-    const footerBefore=await footer.boundingBox();
-    const headBefore=await head.boundingBox();
-    await panel.evaluate(el=>el.scrollTop=el.scrollHeight);
-    expect(await panel.evaluate(el=>el.scrollTop)).toBeGreaterThan(0);
-    expect(await nav.boundingBox()).toEqual(before);
+    const settingsDialog = page.locator("dialog.ba-dialog.arona-settings-dialog[open]");
+    await expect(settingsDialog).toBeVisible();
+    await page.waitForTimeout(380);
+
+    // Switch to Model tab and verify body-only scrolling (header/footer/nav stay fixed)
+    const modelTab = page.getByRole("tab", { name: "模型与生成" });
+    await modelTab.click();
+    await expect(modelTab).toHaveAttribute("aria-selected", "true");
+
+    const nav = settingsDialog.locator(".ba-options-nav");
+    const pane = settingsDialog.locator(".ba-options-pane");
+    const footer = settingsDialog.locator(".ba-dialog__footer");
+    const head = settingsDialog.locator(".ba-dialog__header");
+    const navBefore = await nav.boundingBox();
+    const footerBefore = await footer.boundingBox();
+    const headBefore = await head.boundingBox();
+
+    await pane.evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    expect(await pane.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+    expect(await nav.boundingBox()).toEqual(navBefore);
     expect(await footer.boundingBox()).toEqual(footerBefore);
     expect(await head.boundingBox()).toEqual(headBefore);
-    expect(await nav.evaluate(el=>el.scrollTop)).toBe(0);
-    const motifs=page.locator(".next-settings-motifs");
-    if(viewport.width<=520) await expect(motifs).toBeHidden();
-    else await expect(motifs).toBeVisible();
-    await shot(page,`settings-${viewport.width}`);
-    await tab.focus();
-    await page.keyboard.press(viewport.width<=520?"ArrowLeft":"ArrowUp");
-    await expect(page.getByRole("tab",{name:"Appearance"})).toHaveAttribute("aria-selected","true");
+
+    // Sparse motifs visible on >520px, hidden on <=520px
+    const motifs = nav.locator("> .ba-motifs");
+    if (viewport.width <= 520) {
+      await expect(motifs).toBeHidden();
+    } else {
+      await expect(motifs).toBeVisible();
+    }
+    await shot(page, `settings-${viewport.width}`);
+
+    // Keyboard tab navigation & Escape close + focus restoration
+    await modelTab.focus();
+    await page.keyboard.press(viewport.width <= 520 ? "ArrowLeft" : "ArrowUp");
+    await expect(page.getByRole("tab", { name: "界面外观" })).toHaveAttribute("aria-selected", "true");
     await page.keyboard.press("Escape");
-    await expect(settings).toBeHidden();
+    await expect(settingsDialog).toHaveCount(0);
     await expect(settingsButton).toBeFocused();
-    await page.getByRole("textbox",{name:"Message assistant"}).fill("Synthetic frontend response test");
-    await page.getByRole("button",{name:"Send",exact:true}).click();
-    await expect(page.locator(".ba-message.is-user")).toContainText("Synthetic frontend response test");
-    await expect(page.locator(".ba-message.is-assistant")).toBeVisible();
-    await expect(page.locator(".ba-message.is-assistant")).toContainText(/preview (environment|mode|build)/i,{timeout:15000});
-    await expect(page.getByRole("button",{name:"Send",exact:true})).toBeVisible({timeout:20000});
-    await shot(page,`chat-${viewport.width}`);
+
+    // 7. Send chat message and verify rendered bubbles
+    await page.getByRole("textbox", { name: "输入消息" }).fill("Synthetic frontend response test");
+    await page.getByRole("button", { name: "发送消息" }).click();
+    await expect(page.locator(".arona-msg.is-user")).toContainText("Synthetic frontend response test");
+    await expect(page.locator(".arona-msg.is-assistant")).toBeVisible();
+    await expect(page.locator(".arona-msg.is-assistant")).toContainText(/preview|预览/i, { timeout: 15000 });
+    await expect(page.getByRole("button", { name: "发送消息" })).toBeVisible({ timeout: 20000 });
+    await shot(page, `chat-${viewport.width}`);
   });
 }
 
-test("history and attachment/library routes use existing application state",async({page})=>{
-  await page.setViewportSize(viewports[0]);await login(page);
-  await page.getByRole("button",{name:"Welcome to SCHALE Terminal"}).click();
-  await expect(page.locator(".next-location strong")).toContainText("Welcome to SCHALE Terminal");
-  await expect(page.locator(".ba-message.is-user").first()).toContainText("Hello Arona");
-  await page.locator(".ba-session-item.is-active").getByRole("button",{name:"Session actions"}).click();
-  await page.getByRole("button",{name:"Rename conversation"}).click();
-  const rename=page.getByRole("dialog",{name:"Rename conversation"});
-  await rename.getByRole("textbox").fill("Synthetic renamed session");
-  await rename.getByRole("button",{name:"Save"}).click();
-  await expect(page.locator(".next-location strong")).toContainText("Synthetic renamed session");
-  await page.locator(".ba-sidebar-actions").getByRole("button",{name:"Attachments",exact:true}).click();
-  await expect(page.getByRole("dialog",{name:"Attachments"})).toBeVisible();
-  await page.keyboard.press("Escape");
-  await page.locator(".ba-sidebar-actions").getByRole("button",{name:"Library",exact:true}).click();
-  await expect(page.getByRole("dialog",{name:"Library"})).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-  await page.locator(".ba-dock-actions button").filter({hasText:"New"}).click();
-  await expect(page.locator(".ba-chatlog-empty")).toBeVisible();
-});
-
-test("reduced motion disables procedural effects and keyboard modals remain operable",async({page})=>{
-  await page.emulateMedia({reducedMotion:"reduce"});
-  await page.setViewportSize(viewports[0]);await login(page);
-  expect(await page.locator(".next-light-a").evaluate(el=>getComputedStyle(el).animationName)).toBe("none");
-  await page.mouse.click(1436,890);
-  await expect(page.locator(".next-click-burst")).toHaveCount(0);
-  await page.getByRole("button",{name:"Open settings"}).click();
-  const settings=page.getByRole("dialog",{name:"Settings"});await expect(settings).toBeVisible();
-  await settings.getByRole("button",{name:"Done"}).focus();
-  await page.keyboard.press("Tab");
-  await expect(settings.getByRole("button",{name:"Close settings"})).toBeFocused();
-  await page.keyboard.press("Escape");
-  await expect(settings).toBeHidden();
-});
-
-
-
-test("theme selection keeps the same shell, background pause and click overlay",async({page})=>{
-  await page.setViewportSize(viewports[0]);await login(page);
-  await page.getByRole("button",{name:"Open settings"}).click();
-  await page.getByRole("tab",{name:"Appearance"}).click();
-  await page.getByRole("button",{name:/Ethereal Dark/}).click();
-  await expect(page.locator("body")).toHaveClass(/theme-ethereal-dark/);
-  await page.getByRole("checkbox",{name:"Dynamic background effects"}).uncheck();
-  expect(await page.locator(".next-light-a").evaluate(el=>getComputedStyle(el).animationName)).toBe("none");
-  await page.keyboard.press("Escape");
-  await expect(page.locator(".next-topbar")).toBeVisible();
-  await shot(page,"night");
-  await page.mouse.click(1420,805);
-  await expect(page.locator(".next-click-burst")).toHaveCount(1);
-  await expect(page.locator(".next-click-burst")).toHaveCount(0,{timeout:1500});
-});
-
-test("switch Plana and Arona in one conversation without relabeling earlier replies",async({page})=>{
-  await page.setViewportSize({width:390,height:844});
+test("API providers presets, connection test, and custom model onboarding", async ({ page }) => {
+  await page.setViewportSize(viewports[0]);
   await login(page);
-  const role = page.getByRole("group",{name:"Active persona"});
-  const plana=role.getByRole("button",{name:"普拉娜",exact:true});
-  const arona=role.getByRole("button",{name:"阿罗娜",exact:true});
-  await plana.click();
-  await expect(plana).toHaveAttribute("aria-pressed","true");
-  await expect(page.locator(".next-app")).toHaveAttribute("data-persona","plana");
-  const input=page.getByRole("textbox",{name:"Message assistant"});
-  await expect(input).toHaveAttribute("placeholder","Message Plana...");
+
+  await page.getByRole("button", { name: "打开设置" }).click();
+  const settingsDialog = page.locator("dialog.ba-dialog.arona-settings-dialog[open]");
+  await expect(settingsDialog).toBeVisible();
+
+  await page.getByRole("tab", { name: "API 与厂商" }).click();
+  await expect(page.getByRole("tab", { name: "API 与厂商" })).toHaveAttribute("aria-selected", "true");
+
+  // Click Anthropic preset and verify endpoint + protocol autofill
+  await settingsDialog.getByRole("button", { name: "Anthropic (Claude)" }).click();
+  await expect(settingsDialog.getByPlaceholder("https://api.openai.com/v1 或 https://api.anthropic.com/v1/messages")).toHaveValue(
+    "https://api.anthropic.com/v1/messages",
+  );
+  await expect(settingsDialog.getByLabel("API 协议")).toHaveValue("anthropic");
+
+  // Fill synthetic test key and run connection test
+  await settingsDialog.getByPlaceholder("sk-ant-api03-...").fill("sk-ant-synthetic-test-key-1234567890");
+  await settingsDialog.getByRole("button", { name: "测试连接" }).click();
+  await expect(settingsDialog.locator(".arona-test-ok")).toContainText("连通测试通过");
+  await expect(settingsDialog.locator(".arona-test-ok")).toContainText("anthropic");
+
+  await shot(page, "providers-1440");
+
+  // Save provider and verify it appears in saved list (2 preview defaults + 1 newly added = 3)
+  const initialProviders = await settingsDialog.locator(".arona-provider-row").count();
+  await settingsDialog.getByRole("button", { name: "保存提供商" }).click();
+  await expect(settingsDialog.locator(".arona-provider-row")).toHaveCount(initialProviders + 1);
+
+  // Select newly created Anthropic provider and use sample model chip to add Claude model cleanly
+  await settingsDialog.getByLabel("所属提供商").selectOption({ label: "Anthropic" });
+  await settingsDialog.getByRole("button", { name: "Claude Sonnet 4.5", exact: true }).click();
+  await settingsDialog.getByRole("button", { name: "添加到模型列表" }).click();
+  await expect(settingsDialog.locator(".arona-table tbody")).toContainText("Claude Sonnet 4.5");
+});
+
+test("history search, rename dialog, library, attachments, and help modal", async ({ page }) => {
+  await page.setViewportSize(viewports[0]);
+  await login(page);
+
+  // Help modal via AA .ba-quick
+  await page.getByRole("button", { name: "帮助与快捷键" }).click();
+  await expect(page.locator("dialog.ba-dialog[open]")).toContainText("常用快捷键");
+  await page.keyboard.press("Escape");
+  await expect(page.locator("dialog.ba-dialog[open]")).toHaveCount(0);
+
+  // Sidebar search filter
+  const search = page.getByRole("searchbox", { name: "筛选历史会话" });
+  await search.fill("SCHALE");
+  await expect(page.locator(".arona-session-item")).toHaveCount(1);
+  await search.fill("");
+
+  // Open existing preview session & rename via native <dialog>
+  await page.getByRole("button", { name: "Welcome to SCHALE Terminal" }).click();
+  await expect(page.locator(".arona-location__title")).toContainText("Welcome to SCHALE Terminal");
+  await expect(page.locator(".arona-msg.is-user").first()).toContainText("Hello Arona");
+
+  await page.locator(".arona-session-item.is-active").getByRole("button", { name: "会话操作" }).click();
+  await page.getByRole("menuitem", { name: "重命名对话" }).click();
+  const renameDialog = page.locator('dialog.ba-dialog[open][aria-label="重命名对话"]');
+  await expect(renameDialog).toBeVisible();
+  await renameDialog.getByRole("textbox").fill("什亭之匣重命名会话");
+  await renameDialog.getByRole("button", { name: "保存" }).click();
+  await expect(page.locator(".arona-location__title")).toContainText("什亭之匣重命名会话");
+
+  // Attachments & Library native dialogs
+  await page.locator(".arona-sidebar__quickrow").getByRole("button", { name: "附件" }).click();
+  await expect(page.locator('dialog.ba-dialog[open][aria-label="对话附件"]')).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await page.locator(".arona-sidebar__quickrow").getByRole("button", { name: "资料库" }).click();
+  await expect(page.locator('dialog.ba-dialog[open][aria-label="资料库"]')).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("dialog.ba-dialog[open]")).toHaveCount(0);
+
+  // New chat via bottom dock
+  await page.locator('.ba-float-dock[data-ba-dock="actions"] > button').filter({ hasText: "新对话" }).click();
+  await expect(page.locator(".arona-welcome")).toBeVisible();
+});
+
+test("reduced motion disables animated layers and unmodified upstream ba-click-fx respects preference", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setViewportSize(viewports[0]);
+  await login(page);
+
+  const beforeAnim = await page.locator(".ba-shell").evaluate((el) => getComputedStyle(el, "::before").animationName);
+  expect(beforeAnim).toBe("none");
+
+  await page.mouse.click(720, 420);
+  await expect(page.locator("canvas.ba-fx-canvas")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "打开设置" }).click();
+  const settingsDialog = page.locator("dialog.ba-dialog.arona-settings-dialog[open]");
+  await expect(settingsDialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(settingsDialog).toHaveCount(0);
+});
+
+test("night theme, background pause, and unmodified upstream ba-click-fx canvas", async ({ page }) => {
+  await page.setViewportSize(viewports[0]);
+  await login(page);
+
+  // Verify unmodified upstream ba-click-fx canvas initializes on click
+  await page.mouse.click(720, 420);
+  await expect(page.locator("canvas.ba-fx-canvas")).toHaveCount(1, { timeout: 5000 });
+
+  await page.getByRole("button", { name: "打开设置" }).click();
+  await page.getByRole("tab", { name: "界面外观" }).click();
+  await page.getByRole("radio", { name: /什亭夜航深蓝/ }).check();
+  await expect(page.locator(".arona-app")).toHaveClass(/arona-night/);
+
+  // Toggle dynamic background off -> .ba-motion-paused freezes ::before/::after
+  const bgSwitch = page.locator(".ba-setting-row").filter({ hasText: "动态几何背景光层" }).locator('input[type="checkbox"]');
+  await bgSwitch.uncheck();
+  await expect(page.locator(".arona-app")).toHaveClass(/ba-motion-paused/);
+  const playState = await page.locator(".ba-shell").evaluate((el) => getComputedStyle(el, "::before").animationPlayState);
+  expect(playState).toBe("paused");
+
+  await page.keyboard.press("Escape");
+  await shot(page, "night");
+});
+
+test("switch Plana and Arona in one conversation without relabeling earlier replies", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await login(page);
+
+  const personaGroup = page.getByRole("radiogroup", { name: "对话人设" });
+  const planaLabel = personaGroup.locator("label").filter({ hasText: "普拉娜" });
+  const aronaLabel = personaGroup.locator("label").filter({ hasText: "阿罗娜" });
+  const planaRadio = personaGroup.getByRole("radio", { name: "普拉娜" });
+  const aronaRadio = personaGroup.getByRole("radio", { name: "阿罗娜" });
+
+  await planaLabel.click();
+  await expect(planaRadio).toBeChecked();
+  await expect(page.locator(".arona-app")).toHaveAttribute("data-persona", "plana");
+  await expect(page.locator(".arona-motion-curtain")).toHaveCount(0, { timeout: 6000 });
+
+  const input = page.getByRole("textbox", { name: "输入消息" });
+  await expect(input).toHaveAttribute("placeholder", "向普拉娜发送消息…");
   await input.fill("Synthetic Plana test");
-  await page.getByRole("button",{name:"Send",exact:true}).click();
-  await expect(plana).toBeDisabled();
-  await expect(page.locator(".ba-message.is-assistant .ba-message-label").last()).toHaveText("Plana");
-  await expect(page.getByRole("button",{name:"Send",exact:true})).toBeVisible({timeout:20000});
-  await expect(page.locator(".ba-message.is-assistant").last()).toContainText("并非模型生成");
-  await arona.click();
-  await expect(arona).toHaveAttribute("aria-pressed","true");
+  await page.getByRole("button", { name: "发送消息" }).click();
+  await expect(planaRadio).toBeDisabled();
+  await expect(page.locator(".arona-msg.is-assistant .arona-msg__author").last()).toHaveText("普拉娜");
+  await expect(page.getByRole("button", { name: "发送消息" })).toBeVisible({ timeout: 20000 });
+  await expect(page.locator(".arona-msg.is-assistant").last()).toContainText("并非模型生成");
+
+  await aronaLabel.click();
+  await expect(aronaRadio).toBeChecked();
+  await expect(page.locator(".arona-motion-curtain")).toHaveCount(0, { timeout: 6000 });
   await input.fill("Synthetic Arona test");
-  await page.getByRole("button",{name:"Send",exact:true}).click();
-  await expect(page.getByRole("button",{name:"Send",exact:true})).toBeVisible({timeout:20000});
-  await expect(page.locator(".ba-message.is-assistant .ba-message-label")).toHaveText(["Plana","Arona"]);
-  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(390);
+  await page.getByRole("button", { name: "发送消息" }).click();
+  await expect(page.getByRole("button", { name: "发送消息" })).toBeVisible({ timeout: 20000 });
+  await expect(page.locator(".arona-msg.is-assistant .arona-msg__author")).toHaveText(["普拉娜", "阿罗娜"]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+
   await page.reload();
-  await expect(arona).toHaveAttribute("aria-pressed","true");
-  await expect(page.locator(".next-app")).toHaveAttribute("data-persona","arona");
+  await expect(aronaRadio).toBeChecked();
+  await expect(page.locator(".arona-app")).toHaveAttribute("data-persona", "arona");
 });

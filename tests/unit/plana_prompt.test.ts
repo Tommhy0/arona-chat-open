@@ -32,4 +32,24 @@ test("server-owned role selection preserves custom default and injects only the 
   assert.ok(p.includes("UTC+8 (Beijing, China)"));
   assert.ok(p.includes("Test-Sensei"));
   assert.ok(PLANA_SYSTEM_PROMPT.includes(String.raw`f(x)=\frac{x}{e^x}`));
+  assert.ok(!PLANA_SYSTEM_PROMPT.includes(String.raw`\\(`), "LaTeX delimiters must not double-escape backslashes");
+  assert.ok(!PLANA_SYSTEM_PROMPT.includes(String.raw`\\[`), "Display math delimiters must not double-escape backslashes");
+  assert.ok(PLANA_SYSTEM_PROMPT.includes("阿罗娜前辈"));
+  assert.ok(PLANA_SYSTEM_PROMPT.includes("Small illustrations of tone"));
+});
+
+test("default Sensei-equivalent nicknames do not awkwardly override Sensei address", async () => {
+  const mkDb = (username: string) => ({
+    prepare: (sql: string) => ({
+      bind: (...params: unknown[]) => ({
+        first: async () => sql.includes("FROM app_settings")
+          ? { value: params[0] === "system_prompt_setting" ? "" : "Asia/Shanghai" }
+          : { username },
+      }),
+    }),
+  }) as any;
+  for (const label of ["Sensei", "老师", "先生", "Preview Sensei"]) {
+    const out = await buildInjectedSystemPrompt(mkDb(label), {} as Env, "fixture", "plana");
+    assert.ok(!out.includes("The current user's username is"), `should not override for ${label}`);
+  }
 });

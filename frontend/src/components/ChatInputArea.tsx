@@ -1,22 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import type { ChangeEvent, ClipboardEvent, DragEvent, FormEvent, KeyboardEvent } from "react";
-import { createPortal } from "react-dom";
-import { ArrowUp, FileText, FolderOpen, LoaderCircle, Paperclip, Plus, RefreshCw, Send, X } from "lucide-react";
+import { FileText, FolderOpen, Paperclip, RefreshCw, Send, Square, X } from "lucide-react";
 import { useStore } from "../store/useStore";
 import type { ComposerAttachment } from "../store/useStore";
+import { BaDialog } from "./BaDialog";
 
 const clampProgress = (value: number): number => Math.max(0, Math.min(100, Math.round(value)));
 const resolveLocalAttachmentType = (mimeType: string): ComposerAttachment["type"] => {
-  if (mimeType.startsWith("image/")) {
-    return "image";
-  }
-  if (mimeType.startsWith("audio/")) {
-    return "audio";
-  }
-  if (mimeType.startsWith("video/")) {
-    return "video";
-  }
+  if (mimeType.startsWith("image/")) return "image";
+  if (mimeType.startsWith("audio/")) return "audio";
+  if (mimeType.startsWith("video/")) return "video";
   return "file";
 };
 
@@ -28,13 +22,26 @@ export const ChatInputArea = () => {
   const [libraryPickerOpen, setLibraryPickerOpen] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const menuWrapRef = useRef<HTMLDivElement>(null);
 
-  const { theme, selectedPersona, sendingMessage, sendMessage, uploadAttachment, pushToast, sendShortcut, conversationLibraryEnabled, libraryItems, libraryLoading, refreshLibrary } =
-    useStore(useShallow((state) => ({
-      theme: state.profile?.theme || "ethereal-light",
+  const {
+    selectedPersona,
+    sendingMessage,
+    sendMessage,
+    stopStreaming,
+    uploadAttachment,
+    pushToast,
+    sendShortcut,
+    conversationLibraryEnabled,
+    libraryItems,
+    libraryLoading,
+    refreshLibrary,
+  } = useStore(
+    useShallow((state) => ({
       selectedPersona: state.selectedPersona,
       sendingMessage: state.sendingMessage,
       sendMessage: state.sendMessage,
+      stopStreaming: state.stopStreaming,
       uploadAttachment: state.uploadAttachment,
       pushToast: state.pushToast,
       sendShortcut: state.profile?.send_shortcut ?? "ctrl_enter",
@@ -42,7 +49,8 @@ export const ChatInputArea = () => {
       libraryItems: state.libraryItems,
       libraryLoading: state.libraryLoading,
       refreshLibrary: state.refreshLibrary,
-    })));
+    })),
+  );
 
   const hasUploadingAttachment = composerAttachments.some((item) => item.status === "uploading");
   const readyAttachments = composerAttachments.filter((item) => item.status === "ready");
@@ -68,6 +76,7 @@ export const ChatInputArea = () => {
 
   const sendCurrentMessage = async () => {
     const text = input;
+    const prevAttachments = composerAttachments;
     const attachments = readyAttachments.map(({ id, file_name, mime_type, size, url, type }) => ({
       id,
       file_name,
@@ -84,12 +93,18 @@ export const ChatInputArea = () => {
     try {
       await sendMessage(text, attachments);
     } catch {
-      // store already exposes failure toast
+      // Restore unsent user draft so nothing is lost on network/API failure
+      setInput((current) => (current.trim().length === 0 ? text : current));
+      setComposerAttachments((current) => (current.length === 0 ? prevAttachments : current));
     }
   };
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
+    if (sendingMessage) {
+      stopStreaming();
+      return;
+    }
     await sendCurrentMessage();
   };
 
@@ -99,14 +114,12 @@ export const ChatInputArea = () => {
       setLibraryPickerOpen(true);
       setAttachmentMenuOpen(false);
     } catch (error) {
-      pushToast(error instanceof Error ? error.message : "Failed to load library.", "error");
+      pushToast(error instanceof Error ? error.message : "加载资料库失败。", "error");
     }
   };
 
   const insertAttachment = async (file: File) => {
-    if (!file) {
-      return;
-    }
+    if (!file) return;
     const localId = crypto.randomUUID();
     const mimeType = file.type || "application/octet-stream";
     setComposerAttachments((current) => [
@@ -125,36 +138,24 @@ export const ChatInputArea = () => {
     ]);
     try {
       const uploaded = await uploadAttachment(file, (percent) => upsertAttachment(localId, { progress: percent }));
-      upsertAttachment(localId, {
-        ...uploaded,
-        status: "ready",
-        progress: 100,
-      });
-      pushToast("Attachment uploaded.", "success");
+      upsertAttachment(localId, { ...uploaded, status: "ready", progress: 100 });
+      pushToast("附件上传成功。", "success");
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Attachment upload failed.";
-      upsertAttachment(localId, {
-        status: "error",
-        progress: 0,
-        error: message,
-      });
+      const message = error instanceof Error ? error.message : "附件上传失败。";
+      upsertAttachment(localId, { status: "error", progress: 0, error: message });
       pushToast(message, "error");
     }
   };
 
   const insertAttachmentList = async (files: File[]) => {
     const uploadable = files.filter((file) => file.size > 0);
-    if (uploadable.length === 0) {
-      return;
-    }
+    if (uploadable.length === 0) return;
     await Promise.all(uploadable.map((file) => insertAttachment(file)));
   };
 
   const handleFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(event.target.files ?? []);
-    if (files.length === 0) {
-      return;
-    }
+    if (files.length === 0) return;
     await insertAttachmentList(files);
     event.target.value = "";
   };
@@ -163,17 +164,13 @@ export const ChatInputArea = () => {
     event.preventDefault();
     setIsDragOver(false);
     const files = Array.from(event.dataTransfer.files ?? []);
-    if (files.length === 0) {
-      return;
-    }
+    if (files.length === 0) return;
     await insertAttachmentList(files);
   };
 
   const handleDragOver = (event: DragEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!isDragOver) {
-      setIsDragOver(true);
-    }
+    if (!isDragOver) setIsDragOver(true);
   };
 
   const handleDragLeave = (event: DragEvent<HTMLFormElement>) => {
@@ -184,14 +181,16 @@ export const ChatInputArea = () => {
 
   const handlePaste = async (event: ClipboardEvent<HTMLTextAreaElement>) => {
     const files = Array.from(event.clipboardData.files ?? []);
-    if (files.length === 0) {
-      return;
-    }
+    if (files.length === 0) return;
     event.preventDefault();
     await insertAttachmentList(files);
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    // Prevent premature submit during CJK IME composition
+    if (event.nativeEvent.isComposing || event.keyCode === 229) {
+      return;
+    }
     const sendByCtrlEnter = sendShortcut === "ctrl_enter";
     const shouldSend = sendByCtrlEnter
       ? event.key === "Enter" && (event.ctrlKey || event.metaKey)
@@ -210,61 +209,84 @@ export const ChatInputArea = () => {
   }, [conversationLibraryEnabled]);
 
   useEffect(() => {
+    if (!attachmentMenuOpen) return;
+    const onPointer = (event: MouseEvent) => {
+      if (menuWrapRef.current && !menuWrapRef.current.contains(event.target as Node)) {
+        setAttachmentMenuOpen(false);
+      }
+    };
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape") setAttachmentMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onPointer);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onPointer);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [attachmentMenuOpen]);
+
+  useEffect(() => {
     const textarea = textareaRef.current;
     if (textarea) {
       textarea.style.height = "auto";
-      textarea.style.height = `${textarea.scrollHeight}px`;
+      textarea.style.height = `${Math.min(textarea.scrollHeight, 200)}px`;
     }
   }, [input]);
 
   useEffect(() => {
     const handleInsertQuote = (event: Event) => {
-      const customEvent = event as CustomEvent<{ text?: string }>;
+      const customEvent = event as CustomEvent<{ text?: string; replace?: boolean }>;
       const text = customEvent.detail?.text?.trim();
-      if (!text) {
-        return;
+      if (!text) return;
+      if (customEvent.detail?.replace) {
+        setInput(text);
+      } else {
+        setInput((current) => (current.trim().length > 0 ? `${current}\n\n${text}\n` : `${text}\n`));
       }
-      setInput((current) => (current.trim().length > 0 ? `${current}\n\n${text}\n` : `${text}\n`));
+      textareaRef.current?.focus();
     };
     window.addEventListener("ba:insert-quote", handleInsertQuote as EventListener);
-    return () => {
-      window.removeEventListener("ba:insert-quote", handleInsertQuote as EventListener);
-    };
+    return () => window.removeEventListener("ba:insert-quote", handleInsertQuote as EventListener);
   }, []);
 
-  const isEthereal = theme?.startsWith("ethereal-");
+  const placeholder =
+    selectedPersona === "plana"
+      ? "向普拉娜发送消息…"
+      : selectedPersona === "arona"
+        ? "和阿罗娜说点什么…"
+        : "输入消息内容，支持粘贴或拖拽附件…";
 
   return (
-    <div className="ba-composer-shell">
+    <div className="arona-composer-shell">
       {composerAttachments.length > 0 && (
-        <div className="ba-composer-attachments" aria-live="polite">
+        <div className="arona-composer-attachments" aria-live="polite">
           {composerAttachments.map((attachment) => (
-            <div key={attachment.local_id} className={`ba-attachment-card is-${attachment.status}`}>
+            <div key={attachment.local_id} className={`arona-att-chip is-${attachment.status}`}>
               {attachment.type === "image" && attachment.url ? (
-                <img src={attachment.url} alt={attachment.file_name} className="ba-attachment-thumb ba-sdr-image" />
+                <img src={attachment.url} alt={attachment.file_name} className="arona-att-chip__thumb" />
               ) : (
-                <div className="ba-attachment-thumb ba-attachment-thumb-file">
-                  <FileText size={16} />
-                </div>
+                <span className="arona-att-chip__icon">
+                  <FileText size={16} aria-hidden="true" />
+                </span>
               )}
-              <div className="ba-attachment-meta">
-                <div className="ba-attachment-name" title={attachment.file_name}>
-                  {attachment.file_name}
-                </div>
-                <div className="ba-attachment-status">
-                  {attachment.status === "uploading" && (attachment.progress >= 100 ? "Processing..." : `Uploading ${clampProgress(attachment.progress)}%`)}
-                  {attachment.status === "ready" && "Ready"}
-                  {attachment.status === "error" && (attachment.error || "Upload failed")}
-                </div>
+              <div className="arona-att-chip__meta">
+                <strong title={attachment.file_name}>{attachment.file_name}</strong>
+                <span>
+                  {attachment.status === "uploading" &&
+                    (attachment.progress >= 100 ? "处理中…" : `上传中 ${clampProgress(attachment.progress)}%`)}
+                  {attachment.status === "ready" && "已就绪"}
+                  {attachment.status === "error" && (attachment.error || "上传失败")}
+                </span>
               </div>
               <button
                 type="button"
-                className="ba-attachment-remove"
+                className="ba-button ba-button--ghost ba-button--icon ba-button--sm"
                 onClick={() => removeAttachment(attachment.local_id)}
-                aria-label={`Remove attachment ${attachment.file_name}`}
+                aria-label={`移除附件 ${attachment.file_name}`}
                 disabled={sendingMessage}
               >
-                <X size={14} />
+                <X size={14} aria-hidden="true" />
               </button>
             </div>
           ))}
@@ -272,35 +294,67 @@ export const ChatInputArea = () => {
       )}
 
       <form
-        className={`ba-composer ${isDragOver ? "is-drag-over" : ""}`}
+        className={`arona-composer${isDragOver ? " is-drag-over" : ""}`}
         onSubmit={handleSubmit}
         onDrop={handleDrop}
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
       >
-        <button
-          type="button"
-          className="ba-icon-button"
-          onClick={() => {
-            if (!conversationLibraryEnabled) {
-              fileRef.current?.click();
-              return;
-            }
-            setAttachmentMenuOpen((current) => !current);
-          }}
-          aria-label={conversationLibraryEnabled ? "Attachment actions" : "Upload attachment"}
-          disabled={sendingMessage}
-        >
-          {isEthereal ? <Plus size={20} /> : <Paperclip size={18} />}
-        </button>
+        <div className="arona-composer__attach-wrap" ref={menuWrapRef}>
+          <button
+            type="button"
+            className="ba-button ba-button--flat ba-button--secondary ba-button--icon"
+            onClick={() => {
+              if (!conversationLibraryEnabled) {
+                fileRef.current?.click();
+                return;
+              }
+              setAttachmentMenuOpen((current) => !current);
+            }}
+            aria-label={conversationLibraryEnabled ? "附件操作" : "上传附件"}
+            aria-expanded={conversationLibraryEnabled ? attachmentMenuOpen : undefined}
+            title={conversationLibraryEnabled ? "上传附件或从资料库引用" : "上传附件"}
+            disabled={sendingMessage}
+          >
+            <Paperclip size={18} aria-hidden="true" />
+          </button>
 
-        <input ref={fileRef} type="file" className="ba-hidden-file-input" onChange={handleFileChange} multiple />
+          {conversationLibraryEnabled && attachmentMenuOpen ? (
+            <div className="ba-menu arona-composer-menu" role="menu">
+              <button
+                type="button"
+                role="menuitem"
+                className="ba-menu__item"
+                onClick={() => {
+                  setAttachmentMenuOpen(false);
+                  fileRef.current?.click();
+                }}
+                disabled={sendingMessage}
+              >
+                <Paperclip size={14} aria-hidden="true" />
+                <span>上传本地文件</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="ba-menu__item"
+                onClick={() => void openLibraryPicker()}
+                disabled={sendingMessage}
+              >
+                <FolderOpen size={14} aria-hidden="true" />
+                <span>从资料库引用</span>
+              </button>
+            </div>
+          ) : null}
+        </div>
+
+        <input ref={fileRef} type="file" className="arona-sr-only" onChange={handleFileChange} multiple />
 
         <textarea
           ref={textareaRef}
-          className={`ba-composer-input ${isEthereal ? "hide-scrollbar-if-small" : ""}`}
-          placeholder={selectedPersona === "plana" ? "Message Plana..." : selectedPersona === "arona" ? "Message Arona..." : "Message assistant..."}
-          aria-label="Message assistant"
+          className="arona-composer__input"
+          placeholder={placeholder}
+          aria-label="输入消息"
           rows={1}
           value={input}
           onChange={(event) => setInput(event.target.value)}
@@ -309,112 +363,97 @@ export const ChatInputArea = () => {
           disabled={sendingMessage}
         />
 
-        <button
-          type="submit"
-          className="ba-send-button"
-          disabled={sendingMessage || hasUploadingAttachment || (!input.trim() && readyAttachments.length === 0)}
-          aria-label={sendingMessage ? "Sending" : "Send"}
-        >
-          {sendingMessage ? (
-            <LoaderCircle size={18} className="ba-spinner-inline" />
-          ) : isEthereal ? (
-            <ArrowUp size={20} />
-          ) : (
-            <Send size={18} />
-          )}
-        </button>
+        {sendingMessage ? (
+          <button
+            type="submit"
+            className="ba-button ba-button--white arona-composer__send"
+            aria-label="停止接收"
+            title="停止接收当前流式输出"
+          >
+            <Square size={15} aria-hidden="true" />
+            <span className="arona-composer__send-label">停止</span>
+          </button>
+        ) : (
+          <button
+            type="submit"
+            className="ba-button arona-composer__send"
+            disabled={hasUploadingAttachment || (!input.trim() && readyAttachments.length === 0)}
+            aria-label="发送消息"
+            title="发送消息"
+          >
+            <Send size={16} aria-hidden="true" />
+            <span className="arona-composer__send-label">发送</span>
+          </button>
+        )}
       </form>
-      {conversationLibraryEnabled && attachmentMenuOpen ? (
-        <div className="ba-composer-attachment-menu">
+
+      <p className="arona-composer-hint">
+        {sendShortcut === "ctrl_enter"
+          ? "Enter 换行 · Ctrl/⌘ + Enter 发送 · 支持拖拽或粘贴图片与文档"
+          : "Enter 发送 · Shift + Enter 换行 · 支持拖拽或粘贴图片与文档"}
+      </p>
+
+      <BaDialog
+        open={libraryPickerOpen}
+        title="从资料库引用"
+        subtitle="选择要附带在本次消息中的文件"
+        closeLabel="关闭资料库选择"
+        onClose={() => setLibraryPickerOpen(false)}
+        headerActions={
           <button
             type="button"
-            onClick={() => {
-              setAttachmentMenuOpen(false);
-              fileRef.current?.click();
-            }}
-            aria-label="Upload attachment to message"
-            disabled={sendingMessage}
+            className="ba-button ba-button--flat ba-button--secondary ba-button--icon ba-button--sm"
+            onClick={() => void refreshLibrary()}
+            aria-label="刷新资料库"
+            disabled={libraryLoading}
           >
-            <Paperclip size={14} />
-            <span>Upload attachment</span>
+            <RefreshCw size={15} aria-hidden="true" />
           </button>
-          <button type="button" onClick={() => void openLibraryPicker()} aria-label="Reference files from library" disabled={sendingMessage}>
-            <FolderOpen size={14} />
-            <span>From Library</span>
-          </button>
-        </div>
-      ) : null}
-      {libraryPickerOpen
-        ? createPortal(
-            <div className="ba-modal-backdrop ba-panel-backdrop" role="presentation" onClick={() => setLibraryPickerOpen(false)}>
-              <section
-                className="ba-panel-modal ba-library-picker"
-                role="dialog"
-                aria-modal="true"
-                aria-label="Select from library"
-                onClick={(event) => event.stopPropagation()}
-              >
-                <header className="ba-attachment-library-header">
-                  <div>
-                    <p>Library</p>
-                    <span>Select files to reference in this message</span>
+        }
+        footer={
+          <>
+            <span className="ba-help" style={{ margin: 0 }}>共 {libraryItems.length} 项文件</span>
+            <button type="button" className="ba-button ba-button--accent" onClick={() => setLibraryPickerOpen(false)}>
+              完成
+            </button>
+          </>
+        }
+      >
+        {libraryItems.length === 0 ? (
+          <div className="ba-content-empty">
+            {libraryLoading ? "正在加载资料库…" : "资料库暂时为空，可先在「资料库」弹窗中上传常用文件。"}
+          </div>
+        ) : (
+          <ul className="ba-content-list">
+            {libraryItems.map((item) => {
+              const alreadyAdded = composerAttachments.some((att) => att.id === item.id && att.status !== "error");
+              return (
+                <li key={item.id} className="ba-content-row">
+                  <div className="ba-content-row__body">
+                    <h3 title={item.file_name}>{item.file_name}</h3>
+                    <p>{item.mime_type}</p>
                   </div>
-                  <div className="ba-attachment-library-header-actions">
-                    <button type="button" onClick={() => void refreshLibrary()} aria-label="Refresh library" disabled={libraryLoading}>
-                      <RefreshCw size={16} />
-                    </button>
-                    <button type="button" onClick={() => setLibraryPickerOpen(false)} aria-label="Close library picker">
-                      <X size={18} />
-                    </button>
-                  </div>
-                </header>
-                <div className="ba-attachment-library-list">
-                  {libraryItems.length === 0 && (
-                    <p className="ba-muted-text">{libraryLoading ? "Loading library..." : "No files in Library yet."}</p>
-                  )}
-                  {libraryItems.map((item) => {
-                    const alreadyAdded = composerAttachments.some((attachment) => attachment.id === item.id && attachment.status !== "error");
-                    return (
-                      <div key={item.id} className="ba-attachment-library-item">
-                        <div className="ba-attachment-library-item-meta">
-                          <p title={item.file_name}>{item.file_name}</p>
-                          <span>{item.mime_type}</span>
-                        </div>
-                        <div className="ba-attachment-library-item-actions">
-                          <button
-                            type="button"
-                            disabled={alreadyAdded}
-                            aria-label={`Add ${item.file_name} to message`}
-                            onClick={() => {
-                              insertLibraryAttachment({
-                                ...item,
-                                local_id: crypto.randomUUID(),
-                                status: "ready",
-                                progress: 100,
-                              });
-                            }}
-                          >
-                            <span>{alreadyAdded ? "Added" : "Add"}</span>
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </section>
-            </div>,
-            document.body,
-          )
-        : null}
-      {!isEthereal ? (
-        <p className="ba-composer-hint">
-          {sendShortcut === "ctrl_enter" ? "Enter for newline, Ctrl/⌘ + Enter to send." : "Enter to send, Shift + Enter for newline."}
-        </p>
-      ) : (
-        <p className="ba-composer-hint">
-          {sendShortcut === "ctrl_enter" ? "Ctrl/⌘ + Enter to send" : "Enter to send · Shift + Enter for newline"}
-        </p>
-      )}
+                  <button
+                    type="button"
+                    className={`ba-button${alreadyAdded ? " ba-button--secondary" : ""}`}
+                    disabled={alreadyAdded}
+                    onClick={() =>
+                      insertLibraryAttachment({
+                        ...item,
+                        local_id: crypto.randomUUID(),
+                        status: "ready",
+                        progress: 100,
+                      })
+                    }
+                  >
+                    {alreadyAdded ? "已添加" : "引用"}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </BaDialog>
     </div>
   );
 };

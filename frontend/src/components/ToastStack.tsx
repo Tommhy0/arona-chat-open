@@ -11,9 +11,14 @@ export const ToastStack = ({ toasts, dismissToast }: ToastStackProps) => {
   }
 
   return (
-    <div className="ba-toast-stack" aria-live="polite">
+    <div className="arona-toast-stack" aria-live="polite">
       {toasts.map((toast) => (
-        <button key={toast.id} type="button" className={`ba-toast ${toast.type}`} onClick={() => dismissToast(toast.id)}>
+        <button
+          key={toast.id}
+          type="button"
+          className={`arona-toast is-${toast.type}`}
+          onClick={() => dismissToast(toast.id)}
+        >
           {toast.message}
         </button>
       ))}

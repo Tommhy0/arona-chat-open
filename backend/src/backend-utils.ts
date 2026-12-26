@@ -14,11 +14,21 @@ import {
   type RegistrationResponseJSON,
   type WebAuthnCredential,
 } from "@simplewebauthn/server";
-import { SYSTEM_PROMPT_TIMEZONE_OPTIONS, type LogLevel, type MessageAttachmentType, type ModelOption, type PasskeyConfig, type PasskeyInfo, type UsageSummary, type UserProfile } from "@arona-chat/shared";
+import { SYSTEM_PROMPT_TIMEZONE_OPTIONS, type AiProviderProtocol, type LogLevel, type MessageAttachmentType, type ModelOption, type PasskeyConfig, type PasskeyInfo, type UsageSummary, type UserProfile } from "@arona-chat/shared";
 import type { Env } from "./types";
 import { ARONA_SYSTEM_PROMPT } from "./prompts/arona";
 import { PLANA_SYSTEM_PROMPT } from "./prompts/plana";
 import type { ChatPersona } from "@arona-chat/shared";
+import {
+  buildTitleRequestBody,
+  buildUpstreamHeaders,
+  extractNonStreamCompletion,
+  normalizeProviderProtocol,
+  resolveChatEndpointUrl,
+  resolveProviderProtocol,
+  sanitizeApiKey,
+  type ResolvedLlmProtocol,
+} from "./llm-adapter";
 import { TOOLS, getAvailableTools } from "./tools";
 import { GENERATED_BACKEND_BUILD_HASH, GENERATED_BACKEND_BUILD_TIME } from "./build-info.generated";
 import { getAdminEmails, isAdminEmail, verifyClerkToken, getClerkUserEmail } from "./auth-utils";
@@ -67,7 +77,7 @@ export const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
 export const DEFAULT_MODEL = "google/gemini-3-flash-preview";
 export const DEFAULT_PASSKEY_RP_NAME = "Arona Chat";
 export const MAX_SESSION_TITLE_LENGTH = 60;
-export const LATEST_SCHEMA_VERSION = 27;
+export const LATEST_SCHEMA_VERSION = 28;
 export const EMPTY_MODEL_TEXT_FALLBACK = " ";
 export const API_FILES_PREFIX_RE = /^\/api\/files\/+/;
 export const AUTHENTICATED_FILE_PROXY_PATH_RE = /\/api\/files\/(?!public(?:\?|$))/;
@@ -403,6 +413,7 @@ export type AiProviderRow = {
   id: string;
   name: string;
   endpoint: string;
+  protocol?: string | null;
   api_key_encrypted: string | null;
   is_built_in: number;
   created_at: number;
@@ -461,8 +472,10 @@ export type ChatStreamSubmitPayload = {
   selected_model: string;
   chat_settings: ChatSettings;
   use_chat_completions_api: boolean;
+  api_protocol?: ResolvedLlmProtocol;
+  has_pdf_attachment?: boolean;
   api_endpoint: string;
-   api_key: string;
+  api_key: string;
   request_url: string;
   is_admin: boolean;
   is_built_in: boolean;
@@ -1195,6 +1208,13 @@ export const ensureDatabaseReady = async (db: D1Database): Promise<void> => {
           .bind(currentVersion, Date.now()).run();
       }
 
+      if (currentVersion < 28) {
+        await addColumnIfMissing(db, "ai_providers", "protocol", "TEXT NOT NULL DEFAULT 'auto'");
+        currentVersion = 28;
+        await db.prepare("UPDATE schema_meta SET version = ?, updated_at = ? WHERE id = 1")
+          .bind(currentVersion, Date.now()).run();
+      }
+
       if (currentVersion > LATEST_SCHEMA_VERSION) {
         throw new Error(`Database schema version ${currentVersion} is newer than backend supported version ${LATEST_SCHEMA_VERSION}.`);
       }
@@ -1676,8 +1696,10 @@ export const decryptApiKey = async (env: Env, encryptedBase64: string): Promise<
 
 export const maskApiKey = (key: string | null | undefined): string => {
   if (!key) return "";
-  if (key.length <= 16) return "********";
-  return `${key.slice(0, 12)}...${key.slice(-3)}`;
+  const clean = sanitizeApiKey(key);
+  if (!clean) return "";
+  if (clean.length <= 12) return "********";
+  return `${clean.slice(0, 6)}...${clean.slice(-4)}`;
 };
 
 export const issueAuthToken = async (env: Env, method: AuthTokenPayload["method"]): Promise<string> => {
@@ -3003,6 +3025,7 @@ export const generateSessionTitle = async (
     db,
     userMessage,
     assistantMessage,
+    userId,
   );
 };
 
@@ -3044,7 +3067,12 @@ export const generateSessionTitleWithContext = async (
     canManageAi: false,
   });
   const selectedModel = providerResolution.modelName;
-  const apiEndpoint = providerResolution.endpoint;
+  const resolvedProtocol = resolveProviderProtocol(
+    providerResolution.endpoint,
+    providerResolution.apiKey,
+    providerResolution.protocol,
+  );
+  const apiEndpoint = resolveChatEndpointUrl(providerResolution.endpoint, resolvedProtocol, selectedModel, false);
   const logLevel = context.logLevel;
   const logPayload = buildTitleRequestLogPayload(context);
   const userSnippet = userMessage.trim().slice(0, 600);
@@ -3055,37 +3083,25 @@ export const generateSessionTitleWithContext = async (
   }
 
   try {
-    const requestBody = {
-      model: selectedModel,
-      stream: false,
-      temperature: 0.2,
-      max_tokens: 4096,
-      messages: [
-        {
-          role: "system",
-          content:
-            "Generate a short chat title in the same language as the user. Return only the title text. No quotes, no punctuation at the end. Keep it within 12 words.",
-        },
-        {
-          role: "user",
-          content: `User message:\n${userSnippet}\n\nAssistant reply:\n${assistantSnippet}`,
-        },
-      ],
-    };
+    const requestBody = buildTitleRequestBody(
+      providerResolution.endpoint,
+      resolvedProtocol,
+      selectedModel,
+      userSnippet,
+      assistantSnippet,
+    );
     if (logLevel === "TRACE") {
       logTrace("chat.title_generation.upstream_request", {
         ...logPayload,
         model: selectedModel,
+        protocol: resolvedProtocol,
         endpoint: apiEndpoint,
         body: requestBody,
       });
     }
     const upstream = await fetch(apiEndpoint, {
       method: "POST",
-      headers: {
-        Authorization: `Bearer ${providerResolution.apiKey}`,
-        "Content-Type": "application/json",
-      },
+      headers: buildUpstreamHeaders(providerResolution.endpoint, resolvedProtocol, providerResolution.apiKey, context.requestUrl),
       body: JSON.stringify(requestBody),
     });
 
@@ -3122,22 +3138,10 @@ export const generateSessionTitleWithContext = async (
       });
     }
     const payload = (await upstream.json()) as Record<string, unknown>;
-    const usage = parseOpenRouterUsage(payload.usage);
-    const model = typeof payload.model === "string" && payload.model.trim().length > 0 ? payload.model : titleModel;
-    const choices = payload.choices;
-    if (!Array.isArray(choices) || choices.length === 0) {
-      return { title: null, usage, model };
-    }
-    const first = choices[0];
-    if (typeof first !== "object" || first === null) {
-      return { title: null, usage, model };
-    }
-    const message = (first as Record<string, unknown>).message;
-    if (typeof message !== "object" || message === null) {
-      return { title: null, usage, model };
-    }
-    const content = extractModelMessageContent((message as Record<string, unknown>).content);
-    const title = normalizeSessionTitle(content);
+    const extracted = extractNonStreamCompletion(resolvedProtocol, payload, titleModel);
+    const usage = parseOpenRouterUsage(extracted.usage ?? payload.usage ?? payload.usageMetadata);
+    const model = extracted.model || titleModel;
+    const title = normalizeSessionTitle(extracted.text);
     return { title: title || null, usage, model };
   } catch (error) {
     logError("chat.title_generation_failed", { ...logPayload, model: titleModel }, error);
@@ -3277,7 +3281,8 @@ export const buildInjectedSystemPrompt = async (db: D1Database, env: Env, userId
       .bind(userId)
       .first<{ username: string | null }>();
     const username = row?.username?.trim();
-    if (username && username.toLowerCase() !== "sensei" && username.toLowerCase() !== "null" && username.toLowerCase() !== "undefined") {
+    const defaultSenseiNames = new Set(["sensei", "老师", "老師", "先生", "preview sensei", "you", "user", "null", "undefined"]);
+    if (username && !defaultSenseiNames.has(username.toLowerCase())) {
       basePrompt += `\nThe current user's username is "${username}". You should address them as "${username}" instead of "Sensei" naturally.`;
     }
   } catch (error) {
@@ -3813,13 +3818,21 @@ export const resolveAiProvider = async (
   env: Env,
   modelId: string,
   auth: { sub: string; isAdmin: boolean; canManageAi: boolean },
-): Promise<{ endpoint: string; apiKey: string; modelName: string; isBuiltIn: boolean; pricing: { input: number; output: number } | null }> => {
+): Promise<{
+  endpoint: string;
+  protocol: AiProviderProtocol;
+  apiKey: string;
+  modelName: string;
+  isBuiltIn: boolean;
+  pricing: { input: number; output: number } | null;
+}> => {
   const db = env.D1_DB;
   const modelRow = await db
-    .prepare("SELECT p.endpoint, p.api_key_encrypted, p.is_built_in, p.owner_id, p.visibility, m.model_id, m.name, m.input_usd_per_million, m.output_usd_per_million FROM ai_models m JOIN ai_providers p ON m.provider_id = p.id WHERE m.id = ? AND m.is_active = 1")
+    .prepare("SELECT p.endpoint, p.protocol, p.api_key_encrypted, p.is_built_in, p.owner_id, p.visibility, m.model_id, m.name, m.input_usd_per_million, m.output_usd_per_million FROM ai_models m JOIN ai_providers p ON m.provider_id = p.id WHERE m.id = ? AND m.is_active = 1")
     .bind(modelId)
     .first<{
       endpoint: string;
+      protocol?: string | null;
       api_key_encrypted: string | null;
       is_built_in: number;
       owner_id: string | null;
@@ -3838,9 +3851,9 @@ export const resolveAiProvider = async (
     }
     let apiKey: string;
     if (modelRow.is_built_in) {
-      apiKey = env.AI_API_KEY;
+      apiKey = sanitizeApiKey(env.AI_API_KEY || "");
     } else if (modelRow.api_key_encrypted) {
-      apiKey = await decryptApiKey(env, modelRow.api_key_encrypted);
+      apiKey = sanitizeApiKey(await decryptApiKey(env, modelRow.api_key_encrypted));
     } else {
       throw new Error(`API Key for provider of model ${modelId} is missing.`);
     }
@@ -3849,6 +3862,7 @@ export const resolveAiProvider = async (
 
     return {
       endpoint: verifiedEndpoint,
+      protocol: normalizeProviderProtocol(modelRow.protocol),
       apiKey,
       modelName: modelRow.model_id,
       isBuiltIn: Boolean(modelRow.is_built_in),
@@ -3869,7 +3883,8 @@ export const resolveAiProvider = async (
   const pricing = resolvePricing(modelId, pricingTable);
   return {
     endpoint: env.API_ENDPOINT || "https://openrouter.ai/api/v1/chat/completions",
-    apiKey: env.AI_API_KEY,
+    protocol: "auto",
+    apiKey: sanitizeApiKey(env.AI_API_KEY || ""),
     modelName: modelId,
     isBuiltIn: true,
     pricing: pricing ? { input: pricing.input_usd_per_million, output: pricing.output_usd_per_million } : null,

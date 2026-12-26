@@ -219,9 +219,19 @@ import {
   AiModelRow,
   maskApiKey,
   encryptApiKey,
+  decryptApiKey,
+  isProviderAccessibleTo,
   isModelAllowed,
   assertSafeEndpoint,
 } from "./backend-utils";
+import {
+  buildUpstreamHeaders,
+  normalizeProviderProtocol,
+  parseUpstreamModelsPayload,
+  resolveModelsEndpointUrl,
+  resolveProviderProtocol,
+  sanitizeApiKey,
+} from "./llm-adapter";
 import { getClerkUserEmail } from "./auth-utils";
 import { getUserLimitsStatus } from "./resource-limits";
 import {
@@ -1179,8 +1189,8 @@ app.get("/api/sessions/:id/messages", async (c) => {
 
     const showAll = auth.isAdmin || auth.canManageAi;
     const query = showAll
-      ? "SELECT id, name, endpoint, api_key_masked, is_built_in, owner_id, owner_email, visibility, created_at, updated_at FROM ai_providers ORDER BY is_built_in DESC, name ASC"
-      : "SELECT id, name, endpoint, api_key_masked, is_built_in, owner_id, owner_email, visibility, created_at, updated_at FROM ai_providers WHERE is_built_in = 1 OR visibility = 'global' OR owner_id = ? ORDER BY is_built_in DESC, name ASC";
+      ? "SELECT id, name, endpoint, protocol, api_key_masked, is_built_in, owner_id, owner_email, visibility, created_at, updated_at FROM ai_providers ORDER BY is_built_in DESC, name ASC"
+      : "SELECT id, name, endpoint, protocol, api_key_masked, is_built_in, owner_id, owner_email, visibility, created_at, updated_at FROM ai_providers WHERE is_built_in = 1 OR visibility = 'global' OR owner_id = ? ORDER BY is_built_in DESC, name ASC";
     const stmt = showAll ? c.env.D1_DB.prepare(query) : c.env.D1_DB.prepare(query).bind(auth.sub);
     const { results } = await stmt.all<AiProviderRow & { owner_id: string | null; owner_email: string | null; visibility: string | null; api_key_masked: string | null }>();
 
@@ -1199,6 +1209,7 @@ app.get("/api/sessions/:id/messages", async (c) => {
         id: row.id,
         name: row.name,
         endpoint: row.endpoint,
+        protocol: normalizeProviderProtocol(row.protocol),
         api_key_masked: apiKeyMasked,
         is_built_in: Boolean(row.is_built_in),
         owner_id: row.owner_id ?? null,
@@ -1212,6 +1223,109 @@ app.get("/api/sessions/:id/messages", async (c) => {
     return c.json({ providers, encryption_key_ready: Boolean(getAuthSecret(c.env)) });
   });
 
+  app.post("/api/settings/ai-providers/test", async (c) => {
+    const auth = await requireAuth(c);
+    if (auth instanceof Response) return auth;
+
+    const body = await c.req.json<{
+      provider_id?: string;
+      endpoint?: string;
+      api_key?: string;
+      protocol?: string;
+    }>();
+
+    let rawEndpoint = "";
+    let rawApiKey = "";
+    let explicitProtocol = normalizeProviderProtocol(body.protocol);
+
+    if (body.provider_id && typeof body.provider_id === "string" && body.provider_id.trim()) {
+      const row = await c.env.D1_DB
+        .prepare("SELECT id, endpoint, protocol, api_key_encrypted, is_built_in, owner_id, visibility FROM ai_providers WHERE id = ?")
+        .bind(body.provider_id.trim())
+        .first<{
+          id: string;
+          endpoint: string;
+          protocol?: string | null;
+          api_key_encrypted: string | null;
+          is_built_in: number;
+          owner_id: string | null;
+          visibility: string | null;
+        }>();
+      if (!row) return c.json({ error: "Provider not found." }, 404);
+      if (!isProviderAccessibleTo(row, auth)) {
+        return c.json({ error: "You do not have permission to test this provider." }, 403);
+      }
+      rawEndpoint = body.endpoint?.trim() || row.endpoint;
+      explicitProtocol = body.protocol ? normalizeProviderProtocol(body.protocol) : normalizeProviderProtocol(row.protocol);
+      if (body.api_key && body.api_key.trim()) {
+        rawApiKey = sanitizeApiKey(body.api_key);
+      } else if (row.is_built_in) {
+        rawApiKey = sanitizeApiKey(c.env.AI_API_KEY || "");
+      } else if (row.api_key_encrypted) {
+        rawApiKey = sanitizeApiKey(await decryptApiKey(c.env, row.api_key_encrypted));
+      }
+    } else {
+      rawEndpoint = typeof body.endpoint === "string" ? body.endpoint.trim() : "";
+      rawApiKey = typeof body.api_key === "string" ? sanitizeApiKey(body.api_key) : "";
+    }
+
+    if (!rawEndpoint || !rawApiKey) {
+      return c.json({ error: "endpoint and api_key are required to test connection." }, 400);
+    }
+
+    let safeEndpoint: string;
+    try {
+      safeEndpoint = assertSafeEndpoint(rawEndpoint, c.env);
+    } catch (err: any) {
+      return c.json({ error: err.message || "Invalid provider endpoint." }, 400);
+    }
+
+    const resolvedProtocol = resolveProviderProtocol(safeEndpoint, rawApiKey, explicitProtocol);
+    const modelsUrl = resolveModelsEndpointUrl(safeEndpoint, resolvedProtocol);
+    const headers = buildUpstreamHeaders(safeEndpoint, resolvedProtocol, rawApiKey, c.req.url);
+    delete headers["Content-Type"];
+
+    const startedAt = Date.now();
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15_000);
+    try {
+      const resp = await fetch(modelsUrl, { method: "GET", headers, signal: controller.signal });
+      const latencyMs = Date.now() - startedAt;
+      if (resp.ok) {
+        const json = await resp.json().catch(() => null);
+        const models = parseUpstreamModelsPayload(resolvedProtocol, json);
+        return c.json({
+          ok: true,
+          protocol: resolvedProtocol,
+          resolved_endpoint: modelsUrl,
+          status: resp.status,
+          latency_ms: latencyMs,
+          model_count: models.length,
+          models: models.slice(0, 60).map((m) => ({ id: m.id, name: m.name })),
+        });
+      }
+      const errText = (await resp.text().catch(() => "")).trim().slice(0, 400);
+      return c.json({
+        ok: false,
+        protocol: resolvedProtocol,
+        resolved_endpoint: modelsUrl,
+        status: resp.status,
+        latency_ms: latencyMs,
+        error: errText || `HTTP ${resp.status} ${resp.statusText}`,
+      });
+    } catch (error) {
+      return c.json({
+        ok: false,
+        protocol: resolvedProtocol,
+        resolved_endpoint: modelsUrl,
+        latency_ms: Date.now() - startedAt,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+  });
+
   app.post("/api/settings/ai-providers", async (c) => {
     const auth = await requireAuth(c);
     if (auth instanceof Response) return auth;
@@ -1220,14 +1334,15 @@ app.get("/api/sessions/:id/messages", async (c) => {
       return c.json({ error: "Master encryption key is not configured on the server." }, 403);
     }
 
-    const body = await c.req.json<{ name: string; endpoint: string; api_key: string; visibility?: string }>();
+    const body = await c.req.json<{ name: string; endpoint: string; api_key: string; protocol?: string; visibility?: string }>();
     if (typeof body.name !== "string" || typeof body.endpoint !== "string" || typeof body.api_key !== "string") {
       return c.json({ error: "name, endpoint, and api_key must be strings." }, 400);
     }
 
     const name = body.name.trim();
     const endpoint = body.endpoint.trim();
-    const apiKey = body.api_key.trim();
+    const apiKey = sanitizeApiKey(body.api_key);
+    const protocol = normalizeProviderProtocol(body.protocol);
 
     if (!name || !endpoint || !apiKey) {
       return c.json({ error: "name, endpoint, and api_key are required." }, 400);
@@ -1273,12 +1388,12 @@ app.get("/api/sessions/:id/messages", async (c) => {
     const maskedKey = maskApiKey(apiKey);
 
     await c.env.D1_DB
-      .prepare("INSERT INTO ai_providers (id, name, endpoint, api_key_encrypted, api_key_masked, is_built_in, owner_id, owner_email, visibility, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?)")
-      .bind(id, name, validatedEndpoint, encryptedKey, maskedKey, ownerId, ownerEmail, makeGlobal ? "global" : "private", now, now)
+      .prepare("INSERT INTO ai_providers (id, name, endpoint, protocol, api_key_encrypted, api_key_masked, is_built_in, owner_id, owner_email, visibility, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?)")
+      .bind(id, name, validatedEndpoint, protocol, encryptedKey, maskedKey, ownerId, ownerEmail, makeGlobal ? "global" : "private", now, now)
       .run();
     invalidateGlobalModelCache();
 
-    return c.json({ id, success: true });
+    return c.json({ id, protocol, success: true });
   });
 
   app.put("/api/settings/ai-providers/:id", async (c) => {
@@ -1286,7 +1401,7 @@ app.get("/api/sessions/:id/messages", async (c) => {
     if (auth instanceof Response) return auth;
 
     const id = c.req.param("id");
-    const body = await c.req.json<{ name?: string; endpoint?: string; api_key?: string; visibility?: string }>();
+    const body = await c.req.json<{ name?: string; endpoint?: string; api_key?: string; protocol?: string; visibility?: string }>();
 
     const provider = await c.env.D1_DB
       .prepare("SELECT is_built_in, owner_id, visibility FROM ai_providers WHERE id = ?")
@@ -1339,11 +1454,15 @@ app.get("/api/sessions/:id/messages", async (c) => {
       updates.push("endpoint = ?");
       binds.push(validatedEndpoint);
     }
+    if (body.protocol !== undefined) {
+      updates.push("protocol = ?");
+      binds.push(normalizeProviderProtocol(body.protocol));
+    }
     if (body.api_key !== undefined) {
       if (typeof body.api_key !== "string") {
         return c.json({ error: "API key must be a string." }, 400);
       }
-      const apiKey = body.api_key.trim();
+      const apiKey = sanitizeApiKey(body.api_key);
       if (!apiKey) {
         return c.json({ error: "API key cannot be empty." }, 400);
       }
@@ -1612,7 +1731,56 @@ app.get("/api/sessions/:id/messages", async (c) => {
   app.get("/api/settings/ai-models/upstream", async (c) => {
     const auth = await requireAuth(c);
     if (auth instanceof Response) return auth;
-    if (!auth.isAdmin && !auth.canManageAi) return c.json({ error: "Admin access required." }, 403);
+
+    const providerId = c.req.query("provider_id")?.trim();
+    if (providerId) {
+      const row = await c.env.D1_DB
+        .prepare("SELECT id, endpoint, protocol, api_key_encrypted, is_built_in, owner_id, visibility FROM ai_providers WHERE id = ?")
+        .bind(providerId)
+        .first<{
+          id: string;
+          endpoint: string;
+          protocol?: string | null;
+          api_key_encrypted: string | null;
+          is_built_in: number;
+          owner_id: string | null;
+          visibility: string | null;
+        }>();
+      if (!row) return c.json({ error: "Provider not found." }, 404);
+      if (!isProviderAccessibleTo(row, auth)) {
+        return c.json({ error: "You do not have permission to query models for this provider." }, 403);
+      }
+      let safeEndpoint: string;
+      try {
+        safeEndpoint = assertSafeEndpoint(row.endpoint, c.env);
+      } catch (err: any) {
+        return c.json({ error: err.message || "Invalid provider endpoint." }, 400);
+      }
+      const apiKey = row.is_built_in
+        ? sanitizeApiKey(c.env.AI_API_KEY || "")
+        : row.api_key_encrypted
+          ? sanitizeApiKey(await decryptApiKey(c.env, row.api_key_encrypted))
+          : "";
+      if (!apiKey) {
+        return c.json({ error: "API key is missing for this provider." }, 400);
+      }
+      const resolvedProtocol = resolveProviderProtocol(safeEndpoint, apiKey, row.protocol);
+      const modelsUrl = resolveModelsEndpointUrl(safeEndpoint, resolvedProtocol);
+      const headers = buildUpstreamHeaders(safeEndpoint, resolvedProtocol, apiKey, c.req.url);
+      delete headers["Content-Type"];
+
+      try {
+        const response = await fetch(modelsUrl, { headers });
+        if (!response.ok) {
+          const reason = (await response.text().catch(() => "")).slice(0, 300);
+          return c.json({ error: reason || `Failed to fetch models (HTTP ${response.status}).` }, 502);
+        }
+        const raw = await response.json();
+        return c.json({ data: parseUpstreamModelsPayload(resolvedProtocol, raw), protocol: resolvedProtocol });
+      } catch (error) {
+        return c.json({ error: error instanceof Error ? error.message : "Failed to fetch upstream models." }, 502);
+      }
+    }
 
     try {
       const response = await fetch("https://openrouter.ai/api/v1/models");

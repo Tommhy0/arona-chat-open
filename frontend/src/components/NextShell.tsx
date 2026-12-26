@@ -1,143 +1,368 @@
-import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
-import { Bot, Menu, Settings2 } from "lucide-react";
-import type { ModelOption, ChatPersona } from "@arona-chat/shared";
+import { useEffect, useId, useRef, useState } from "react";
+import { Bot, Menu, Sparkles } from "lucide-react";
+import type { ChatPersona, ModelOption } from "@arona-chat/shared";
 import { PERSONA_CHOICES } from "../utils/persona";
+import { BaDialog } from "./BaDialog";
 
-/** Original geometric frame: no extracted game texture or font files. */
-export function NextStage() {
-  return <div className="next-stage" aria-hidden="true"><div className="next-grid"/><div className="next-light next-light-a"/><div className="next-light next-light-b"/><div className="next-floor"/></div>;
+declare global {
+  interface Window {
+    BAMotion?: {
+      play: (
+        ctx: CanvasRenderingContext2D,
+        id: "arona" | "plana" | "sweep",
+        opts?: {
+          speed?: number;
+          fit?: "contain" | "cover";
+          reducedMotion?: boolean;
+          onCovered?: () => void | Promise<void>;
+        },
+      ) => { cancel: () => void; finished: Promise<void> };
+      prefersReducedMotion?: () => boolean;
+    };
+    BAUpstreamEffects?: {
+      install: (options?: { root?: Document | Element; enabled?: boolean }) => {
+        ready: () => Promise<unknown>;
+        clear: () => void;
+        emit: (x: number, y: number) => Promise<void>;
+        setEnabled: (value: boolean) => void;
+        destroy: () => void;
+      };
+    };
+    baEffects?: ReturnType<NonNullable<Window["BAUpstreamEffects"]>["install"]>;
+  }
 }
 
 type HeaderProps = {
-  title: string; workspace: string; sidebarOpen: boolean; onToggleSidebar: () => void;
-  models: ModelOption[]; selectedModel: string; modelBusy: boolean; onSelectModel: (id: string) => Promise<void>;
-  onSettings: () => void; sending: boolean;
-  persona: ChatPersona; onPersonaChange: (persona: ChatPersona) => void;
+  title: string;
+  workspace: string;
+  sidebarOpen: boolean;
+  onToggleSidebar: () => void;
+  models: ModelOption[];
+  selectedModel: string;
+  modelBusy: boolean;
+  onSelectModel: (id: string) => Promise<void>;
+  onSettings: () => void;
+  onHelp: () => void;
+  sending: boolean;
+  persona: ChatPersona;
+  onPersonaChange: (persona: ChatPersona) => void;
 };
-export function NextHeader({ title, workspace, sidebarOpen, onToggleSidebar, models, selectedModel, modelBusy, onSelectModel, onSettings, sending, persona, onPersonaChange }: HeaderProps) {
+
+export function BaHeader({
+  title,
+  workspace,
+  sidebarOpen,
+  onToggleSidebar,
+  models,
+  selectedModel,
+  modelBusy,
+  onSelectModel,
+  onSettings,
+  onHelp,
+  sending,
+  persona,
+  onPersonaChange,
+}: HeaderProps) {
   const [updating, setUpdating] = useState(false);
-  const current = models.find(m => m.id === selectedModel);
+  const [fullscreenSupported] = useState(() => typeof document !== "undefined" && Boolean(document.fullscreenEnabled));
+  const [isFullscreen, setIsFullscreen] = useState(() => typeof document !== "undefined" && Boolean(document.fullscreenElement));
+  const personaGroupName = useId();
+  const current = models.find((m) => m.id === selectedModel);
+
+  useEffect(() => {
+    const syncFs = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener("fullscreenchange", syncFs);
+    return () => document.removeEventListener("fullscreenchange", syncFs);
+  }, []);
+
+  const toggleFullscreen = async () => {
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      } else {
+        await document.documentElement.requestFullscreen();
+      }
+    } catch {
+      /* browser declined fullscreen */
+    }
+  };
+
   return (
-    <header className="next-topbar">
-      <button type="button" className="next-menu" onClick={onToggleSidebar} aria-label={sidebarOpen ? "Close conversation history" : "Open sidebar"} aria-controls="chat-history" aria-expanded={sidebarOpen}><Menu size={20}/></button>
-      <div className="next-brand" aria-label="Arona Chat"><svg width="36" height="36" viewBox="0 0 40 40" aria-hidden="true"><path d="M20 4 36 31H4Z" fill="#EAF4FF" stroke="#466399" strokeWidth="1.7"/><path d="M20 11 30 28H10Z" fill="#72DAFF"/><ellipse cx="20" cy="9" rx="15" ry="5" fill="none" stroke="#466399" strokeWidth="1.6"/><circle cx="20" cy="24" r="3" fill="white"/></svg><div><strong>ARONA<span>CHAT</span></strong><small>SCHALE TERMINAL</small></div></div>
-      <div className="next-location"><span>{workspace} / conversation</span><strong title={title}>{title}</strong></div>
-      <div className="next-header-tools">
-        <div className="next-persona-switch" role="group" aria-label="Active persona" title="选择下一次回复的人设；不会修改服务器默认设置">
-          {PERSONA_CHOICES.map(choice => (
-            <button type="button" key={choice.value} className={`next-persona-option persona-${choice.value}`} aria-pressed={persona === choice.value} disabled={sending} title={choice.title} onClick={() => onPersonaChange(choice.value)}>
-              <i aria-hidden="true" />{choice.label}
-            </button>
-          ))}
+    <header className="arona-header">
+      <div className="arona-brand-plate">
+        <button
+          type="button"
+          className="ba-button ba-button--flat ba-button--secondary ba-button--icon arona-sidebar-toggle"
+          onClick={onToggleSidebar}
+          aria-label={sidebarOpen ? "收起会话侧栏" : "展开会话侧栏"}
+          aria-controls="chat-history"
+          aria-expanded={sidebarOpen}
+          title={sidebarOpen ? "收起会话侧栏" : "展开会话侧栏"}
+        >
+          <Menu size={20} aria-hidden="true" />
+        </button>
+
+        <div className="arona-brand-logo-wrap">
+          <img
+            data-ba-brand-logo="true"
+            src="/ba-next/brand-logo/arona-chat-logo.png"
+            alt="Arona Chat"
+            className="arona-brand-logo"
+          />
+          <span className="arona-brand-fallback">Arona Chat</span>
         </div>
-        <label className="next-model-select" title={current?.name || selectedModel}>
-          <Bot size={18} aria-hidden="true"/><span className="next-model-label">Model</span>
-          <select aria-label="Active model" value={selectedModel} disabled={modelBusy || updating || models.length === 0} onChange={async (e) => {
-            const id = e.target.value; setUpdating(true);
-            try { await onSelectModel(id); } finally { setUpdating(false); }
-          }}>
-            {!current && <option value={selectedModel}>{selectedModel || "No models"}</option>}
-            {models.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
+
+        <span className="arona-plate-sep" aria-hidden="true" />
+
+        <div className="arona-location">
+          <span className="arona-location__ws">{workspace}</span>
+          <strong className="arona-location__title" title={title}>
+            {title}
+          </strong>
+        </div>
+      </div>
+
+      <div className="arona-header-controls">
+        <fieldset className="arona-persona-fieldset" disabled={sending}>
+          <legend className="arona-sr-only">选择对话人设</legend>
+          <div
+            className="ba-radio-group--segment arona-persona-segment"
+            role="radiogroup"
+            aria-label="对话人设"
+            title="切换下一次回复的人设（不会修改服务器默认配置）"
+          >
+            {PERSONA_CHOICES.map((choice) => (
+              <label key={choice.value} className="ba-radio ba-radio--segment" title={choice.title}>
+                <input
+                  type="radio"
+                  name={personaGroupName}
+                  value={choice.value}
+                  checked={persona === choice.value}
+                  disabled={sending}
+                  onChange={() => onPersonaChange(choice.value)}
+                />
+                <span>{choice.label}</span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+
+        <label className="arona-model-picker" title={current?.name || selectedModel}>
+          <Bot size={16} aria-hidden="true" className="arona-model-picker__icon" />
+          <select
+            aria-label="当前模型"
+            value={selectedModel}
+            disabled={modelBusy || updating || models.length === 0}
+            onChange={async (event) => {
+              const id = event.target.value;
+              setUpdating(true);
+              try {
+                await onSelectModel(id);
+              } finally {
+                setUpdating(false);
+              }
+            }}
+          >
+            {!current && <option value={selectedModel}>{selectedModel || "未配置模型"}</option>}
+            {models.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name}
+              </option>
+            ))}
           </select>
         </label>
-        <button type="button" className="next-tool-button" onClick={onSettings} aria-label="Open settings" aria-haspopup="dialog"><Settings2 size={20}/></button>
+
+        <span className={`arona-status-pill${sending ? " is-busy" : ""}`} role="status" aria-live="polite">
+          <i aria-hidden="true" />
+          <span>{sending ? "回复中" : "就绪"}</span>
+        </span>
       </div>
-      <span className="next-link-state" role="status"><i className={sending ? "is-busy" : ""}/>{sending ? "Responding" : "Ready"}</span>
+
+      {/* Strict AA standalone quick-tools slanted plate (quick-tools.md) */}
+      <nav className="ba-quick arona-quick-tools" aria-label="辅助工具">
+        <button type="button" onClick={onHelp} aria-label="帮助与快捷键" title="帮助与快捷键" aria-haspopup="dialog">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+            <circle cx="12" cy="12" r="9.5" />
+            <path d="M9.3 9.2a2.8 2.8 0 0 1 5.3 1c0 1.8-2.6 2.3-2.6 4" />
+            <circle cx="12" cy="17.2" r=".8" fill="currentColor" stroke="none" />
+          </svg>
+        </button>
+        {fullscreenSupported && (
+          <button
+            type="button"
+            onClick={() => void toggleFullscreen()}
+            aria-label={isFullscreen ? "退出全屏" : "进入全屏"}
+            title={isFullscreen ? "退出全屏" : "进入全屏"}
+            aria-pressed={isFullscreen}
+          >
+            {isFullscreen ? (
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+                <path d="M8 3v5H3M21 8h-5V3M3 16h5v5M16 21v-5h5" />
+              </svg>
+            ) : (
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+                <path d="M3 9V3h6M15 3h6v6M21 15v6h-6M9 21H3v-6" />
+              </svg>
+            )}
+          </button>
+        )}
+        <button type="button" onClick={onSettings} aria-label="打开设置" title="打开设置" aria-haspopup="dialog">
+          <span className="ba-quick__option" aria-hidden="true" />
+        </button>
+      </nav>
     </header>
   );
 }
 
-const fragments = [
-  [-20,-13,42,-26], [52,-16,39,159], [84,4,35,23], [-22,27,54,81],
-  [58,38,25,183], [91,37,33,-121], [10,56,51,-7], [-12,84,37,48],
-  [43,78,38,120], [79,77,41,205], [31,-4,28,15], [35,34,33,147]
-];
-export function NextEntryCurtain() {
-  return <div className="next-entry-curtain" aria-hidden="true">
-    {fragments.map(([x,y,w,r],i) => <i key={i} style={{left:x+"%",top:y+"%",width:w+"vw","--turn":r+"deg","--dx":((x-45)*1.4)+"vw","--dy":((y-45)*1.4)+"vh","--delay":(i%4)*13+"ms"} as React.CSSProperties}/>)}
-    <span>△</span>
-  </div>;
-}
+/**
+ * Official BA-Motion v0.8.0 startup / persona transition canvas (transitions.md).
+ * Plana purple is strictly confined to this transition curtain.
+ */
+export function BaTransitionCurtain({
+  variant,
+  speed = 1.15,
+  onDone,
+}: {
+  variant: "arona" | "plana";
+  speed?: number;
+  onDone: () => void;
+}) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const onDoneRef = useRef(onDone);
+  onDoneRef.current = onDone;
 
-const focusable = 'button:not([disabled]), a[href], input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
-function candidates(dialog: HTMLElement) {
-  return Array.from(dialog.querySelectorAll<HTMLElement>(focusable)).filter(el => el.tabIndex >= 0 && !el.closest("[inert]") && el.getClientRects().length > 0 && getComputedStyle(el).visibility !== "hidden");
-}
-
-/** Modal focus and click layer cover the root and portals, without consuming pointer input. */
-export function NextInteractionLayer() {
-  const fx = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const timers = new Set<number>();
-    const handlePointer = (event: PointerEvent) => {
-      if (event.button !== 0 || !event.isPrimary || reduced.matches || !fx.current || (event.target instanceof Element && event.target.closest('[data-ba-fx="off"]'))) return;
-      const el = document.createElement("i");
-      el.className = "next-click-burst";
-      el.style.left = event.clientX + "px"; el.style.top = event.clientY + "px";
-      const ring = document.createElement("b");
-      const tip = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-      tip.setAttribute("viewBox", "0 0 80 80");
-      const pieces = [
-        ["path", {d:"M40 5 48 19H32Z M69 53 77 67H61Z M6 50 14 64H-2Z", fill:"#72DAFF"}],
-        ["path", {d:"M18 16v10m-5-5h10M62 11l7 7m0-7-7 7", stroke:"#72DAFF","stroke-width":"2","stroke-linecap":"round",fill:"none"}],
-        ["circle",{cx:"64",cy:"39",r:"4",fill:"none",stroke:"#72DAFF","stroke-width":"2"}]
-      ] as const;
-      for(const [kind,attrs] of pieces) {
-        const node = document.createElementNS("http://www.w3.org/2000/svg",kind);
-        for(const [name,value] of Object.entries(attrs)) node.setAttribute(name,value);
-        tip.append(node);
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduced || !window.BAMotion) {
+      onDoneRef.current();
+      return;
+    }
+    const canvas = canvasRef.current;
+    if (!canvas) {
+      onDoneRef.current();
+      return;
+    }
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const resize = () => {
+      canvas.width = Math.max(1, Math.floor(window.innerWidth * dpr));
+      canvas.height = Math.max(1, Math.floor(window.innerHeight * dpr));
+    };
+    resize();
+    const ctx = canvas.getContext("2d");
+    if (!ctx) {
+      onDoneRef.current();
+      return;
+    }
+    let cancelled = false;
+    const anim = window.BAMotion.play(ctx, variant, { speed, fit: "cover" });
+    void anim.finished
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) onDoneRef.current();
+      });
+    return () => {
+      cancelled = true;
+      anim.cancel();
+    };
+  }, [variant, speed]);
+
+  return <canvas ref={canvasRef} className="arona-motion-curtain" aria-hidden="true" />;
+}
+
+/**
+ * Mounts unmodified upstream ba-click-fx 1.3.9 once on document root (homepage-study.md).
+ */
+export function BaUpstreamClickBridge({ enabled = true }: { enabled?: boolean }) {
+  useEffect(() => {
+    let active = true;
+    let pollId: number | null = null;
+    const attach = () => {
+      if (!active) return false;
+      if (window.BAUpstreamEffects) {
+        const fx = window.baEffects || window.BAUpstreamEffects.install({ enabled });
+        window.baEffects = fx;
+        fx.setEnabled(enabled);
+        return true;
       }
-      el.append(ring,tip);
-      fx.current.append(el);
-      const timer = window.setTimeout(() => { el.remove(); timers.delete(timer); }, 650);
-      timers.add(timer);
+      return false;
     };
-    const stack: { element: HTMLElement; opener: HTMLElement | null }[] = [];
-    let lastFocus: HTMLElement | null = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const onFocus = (e: FocusEvent) => {
-      if (e.target instanceof HTMLElement) lastFocus = e.target;
-    };
-    const update = () => {
-      const dialogs = Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"][aria-modal="true"]')).filter(el => el.getClientRects().length > 0);
-      let closedOpener: HTMLElement | null = null;
-      while (stack.length && !dialogs.includes(stack[stack.length - 1].element)) closedOpener = stack.pop()!.opener;
-      for (const dialog of dialogs) {
-        if (!stack.some(item => item.element === dialog)) {
-          const opener = lastFocus?.isConnected && !dialog.contains(lastFocus) ? lastFocus : null;
-          stack.push({element: dialog, opener});
-          if (!dialog.contains(document.activeElement)) candidates(dialog)[0]?.focus({preventScroll: true});
+
+    if (!attach()) {
+      pollId = window.setInterval(() => {
+        if (attach() && pollId !== null) {
+          window.clearInterval(pollId);
+          pollId = null;
         }
-      }
-      const top = stack.at(-1)?.element;
-      if (closedOpener?.isConnected && (!top || top.contains(closedOpener))) closedOpener.focus({preventScroll: true});
+      }, 60);
+    }
+
+    return () => {
+      active = false;
+      if (pollId !== null) window.clearInterval(pollId);
     };
-    const topDialog = () => stack.at(-1)?.element;
-    const key = (event: KeyboardEvent) => {
-      const top = topDialog();
-      if (!top || event.isComposing) return;
-      if (event.key === "Escape") {
-        const close = top.querySelector<HTMLElement>('[data-next-close], button[aria-label^="Close"]');
-        if (close) { event.preventDefault(); event.stopImmediatePropagation(); close.click(); }
+  }, [enabled]);
+
+  return null;
+}
+
+export function BaHelpDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  return (
+    <BaDialog
+      open={open}
+      title="使用说明与快捷键"
+      subtitle="什亭之匣终端 · Arona Chat"
+      closeLabel="关闭帮助"
+      onClose={onClose}
+      footer={
+        <>
+          <span className="ba-help" style={{ margin: 0 }}>
+            <Sparkles size={14} style={{ display: "inline", verticalAlign: "-2px", marginRight: 4 }} />
+            支持 OpenRouter / OpenAI / Claude / Gemini / DeepSeek / 通义千问 / 智谱 / Kimi 等主流 API
+          </span>
+          <button type="button" className="ba-button ba-button--accent" onClick={onClose}>
+            知道了
+          </button>
+        </>
       }
-      if (event.key === "Tab") {
-        const list = candidates(top), first = list[0], last = list.at(-1);
-        if (!first || !last) return;
-        if (!top.contains(document.activeElement) || (event.shiftKey && document.activeElement === first) || (!event.shiftKey && document.activeElement === last)) {
-          event.preventDefault(); (event.shiftKey ? last : first).focus();
-        }
-      }
-    };
-    const observer = new MutationObserver(update);
-    observer.observe(document.body, {childList: true, subtree: true});
-    document.addEventListener("pointerdown", handlePointer, {passive:true});
-    document.addEventListener("focusin", onFocus);
-    document.addEventListener("keydown", key, true);
-    const clear = () => { if (reduced.matches) fx.current?.replaceChildren(); };
-    reduced.addEventListener("change", clear);
-    update();
-    return () => { observer.disconnect(); document.removeEventListener("pointerdown", handlePointer); document.removeEventListener("focusin", onFocus); document.removeEventListener("keydown", key, true); reduced.removeEventListener("change", clear); timers.forEach(clearTimeout); };
-  }, []);
-  return createPortal(<div ref={fx} className="next-click-layer" aria-hidden="true"/>, document.body);
+    >
+      <div className="ba-option-group">
+        <h3 className="ba-option-title">常用快捷键</h3>
+        <div className="ba-setting-row">
+          <div className="ba-setting-row__label">
+            <strong>发送消息</strong>
+            <small>可在「设置 → 资料与空间」中切换 Enter 或 Ctrl/⌘ + Enter 发送；中文输入法候选期间不会误发送。</small>
+          </div>
+          <span className="ba-tag">Ctrl / ⌘ + Enter</span>
+        </div>
+        <div className="ba-setting-row">
+          <div className="ba-setting-row__label">
+            <strong>新建对话</strong>
+            <small>随时开启一段全新会话。</small>
+          </div>
+          <span className="ba-tag">Ctrl / ⌘ + K</span>
+        </div>
+        <div className="ba-setting-row">
+          <div className="ba-setting-row__label">
+            <strong>关闭当前弹窗</strong>
+            <small>关闭后自动将焦点恢复到原触发按钮。</small>
+          </div>
+          <span className="ba-tag">Esc</span>
+        </div>
+      </div>
+
+      <div className="ba-option-group">
+        <h3 className="ba-option-title">阿罗娜与普拉娜人设切换</h3>
+        <p className="ba-help">
+          顶栏可随时切换「默认 / 阿罗娜 / 普拉娜」，切换仅作用于后续新回复与重新生成，不会改写历史回复的人设标签，也不会修改服务器默认配置。
+        </p>
+      </div>
+
+      <div className="ba-option-group">
+        <h3 className="ba-option-title">接入自有大模型 API 密钥</h3>
+        <p className="ba-help">
+          打开右上角「设置 → API 密钥与厂商」，点击任意主流厂商预设即可自动填好端点与协议（支持直接填写 <code>/v1</code> 基础地址），可一键「测试连接」并直接「拉取模型列表」加入对话。
+        </p>
+      </div>
+    </BaDialog>
+  );
 }

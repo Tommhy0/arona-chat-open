@@ -1,0 +1,170 @@
+/* BA 4.1 · AzureArchive level1 / UITop_Scenes/Top/Right
+   Load after ba.css and ba-workspace.css. Keep the sprites/ folder beside this file. */
+.ba-quick {
+  --ba-quick-height: clamp(44px, 4vw, 52px);
+  --ba-quick-cell: calc(var(--ba-quick-height) * 166 / 109);
+  --ba-quick-icon: min(calc(var(--ba-quick-height) * 78 / 109), calc(var(--ba-quick-cell) * 78 / 166));
+  --ba-quick-ink: #466399;
+  --ba-quick-hot: #204b76;
+  position: relative;
+  display: inline-flex;
+  align-items: stretch;
+  align-self: center;
+  flex: none;
+  gap: 0;
+  width: max-content;
+  min-height: max(44px, var(--ba-quick-height));
+  padding: 0 calc(var(--ba-quick-height) * .12);
+  isolation: isolate;
+  overflow: visible;
+  color: var(--ba-quick-ink);
+}
+
+@media (max-width: 899px) {
+  .ba-quick { --ba-quick-cell: calc(var(--ba-quick-height) * 1.12) }
+}
+
+/* The visible face ends at row 109. Preserve the shadow below without adding a hit area.
+   Stretch only the 13 px middle span in X. The two end caps retain the original facet and corner. */
+.ba-quick::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  inset: 0 0 auto;
+  height: calc(100% * 166 / 109);
+  border-image: url("sprites/Common_Top_Menu_Bg.png") 0 20 0 310 fill /
+    0 calc(var(--ba-quick-height) * 20 / 109) 0 min(92%, calc(var(--ba-quick-height) * 310 / 109)) stretch;
+  clip-path: inset(0 round 6px 6px 0 0);
+}
+/* Standalone card treatment. Anchor the shear at the visible face's centre,
+   excluding the 57 rows of shadow. Leave the toolbar, hit boxes and icons upright. */
+.ba-quick:not(.ba-quick--inline, .ba-quick--popup)::before {
+  transform-origin: 50% calc(50% * 109 / 166);
+  /* Composite the three border-image slices together to avoid hairlines in Chromium. */
+  transform: translateZ(0) skewX(-12deg);
+}
+.ba-quick--inline::before { content: none }
+
+.ba-quick > button {
+  position: relative;
+  display: grid;
+  place-items: center;
+  isolation: isolate;
+  box-sizing: border-box;
+  width: var(--ba-quick-cell);
+  min-width: 44px;
+  min-height: 44px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  color: inherit;
+  background: none;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.ba-quick[hidden], .ba-quick > button[hidden] { display: none }
+.ba-quick:where(:not(.ba-quick--popup)) > button:not([hidden]) ~ button::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: calc(50% - var(--ba-quick-height) * 24.5 / 109);
+  width: max(1px, calc(var(--ba-quick-height) * 4 / 109));
+  height: calc(var(--ba-quick-height) * 49 / 109);
+  border: 0;
+  background: #2d466498;
+  transform: translateX(-50%) skewX(-10deg);
+  pointer-events: none;
+}
+.ba-quick > button > :is(svg, .ba-quick__option) {
+  display: block;
+  width: var(--ba-quick-icon);
+  height: var(--ba-quick-icon);
+  pointer-events: none;
+  color: inherit;
+  transition: transform 110ms ease-out, color 110ms ease-out;
+}
+.ba-quick .ba-quick__option {
+  background: currentColor;
+  -webkit-mask: url("sprites/Common_Top_Option_Btn.png") center / contain no-repeat;
+  mask: url("sprites/Common_Top_Option_Btn.png") center / contain no-repeat;
+}
+.ba-quick > button:focus-visible {
+  border-radius: 5px;
+  outline: 3px solid #143d67;
+  outline-offset: -3px;
+  box-shadow: inset 0 0 0 5px #fff;
+}
+.ba-quick > button:is([aria-pressed="true"], [aria-expanded="true"]) {
+  color: var(--ba-quick-hot);
+  box-shadow: inset 0 -3px currentColor;
+}
+.ba-quick > button:disabled { opacity: .5; cursor: default }
+@media (hover: hover) {
+  .ba-quick > button:enabled:hover { color: var(--ba-quick-hot) }
+  .ba-quick > button:enabled:hover > :is(svg, .ba-quick__option) { transform: translateY(-1px) }
+}
+.ba-quick > button:enabled:active > :is(svg, .ba-quick__option) { transform: scale(.93) }
+
+/* Optional level4 / MenuPopup, only for an already opened tray.
+   The plate and icon backgrounds sheared in NGUI, while icons and hit boxes stay upright. */
+.ba-quick--popup {
+  --ba-quick-cell: calc(var(--ba-quick-height) * 168 / 142);
+  --ba-quick-icon: calc(var(--ba-quick-height) * 80 / 142);
+  --ba-quick-ink: #fff;
+  --ba-quick-hot: #fff;
+  padding: calc(var(--ba-quick-height) * 28 / 142) calc(var(--ba-quick-height) * 26 / 142);
+}
+.ba-quick--popup::before {
+  height: auto;
+  inset: 0;
+  border: 0;
+  border-image: none;
+  background: #ffffffc8;
+  border-radius: calc(var(--ba-quick-height) * 20 / 142);
+  clip-path: none;
+  transform: skewX(-10deg);
+}
+.ba-quick--popup > button { --ba-key-tint: #2c4564 }
+.ba-quick--popup > button::after {
+  content: "";
+  position: absolute;
+  inset: 0 5%;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--ba-key-tint);
+  transform: translateZ(0) skewX(-10deg);
+  -webkit-mask: url("sprites/Common_Btn_BG.png") center / 100% 100% no-repeat;
+  mask: url("sprites/Common_Btn_BG.png") center / 100% 100% no-repeat;
+}
+@supports (-webkit-mask-box-image: none) {
+  .ba-quick--popup > button::after {
+    -webkit-mask: none;
+    -webkit-mask-box-image: url("sprites/Common_Btn_BG.png") 30 30 35 30 fill / 21.13% 19.87% 24.65% 19.87% stretch;
+  }
+  /* Subpixel rounding on sheared slices can show a hairline. Back only the opaque core. */
+  .ba-quick--popup > button::before {
+    content: "";
+    position: absolute;
+    z-index: -2;
+    inset: 3% 10.5% 14%;
+    border-radius: 12%;
+    pointer-events: none;
+    transform: skewX(-10deg);
+    background: var(--ba-key-tint);
+  }
+}
+.ba-quick--popup > button > :is(svg, .ba-quick__option) { position: relative; top: -3% }
+.ba-quick--popup > button:is([aria-pressed="true"], [aria-expanded="true"]) { --ba-key-tint: #205c83 }
+@media (prefers-reduced-motion: reduce) {
+  .ba-quick > button, .ba-quick > button > :is(svg, .ba-quick__option) { transition: none !important }
+  .ba-quick > button:enabled:is(:hover, :active) > :is(svg, .ba-quick__option) { transform: none }
+}
+@media (forced-colors: active) {
+  .ba-quick { border: 1px solid ButtonText; background: Canvas; color: ButtonText }
+  .ba-quick::before, .ba-quick--popup > button::before, .ba-quick > button::after { content: none }
+  .ba-quick .ba-quick__option { forced-color-adjust: none; background: ButtonText }
+  .ba-quick > button:is([aria-pressed="true"], [aria-expanded="true"]) { outline: 2px solid Highlight }
+  .ba-quick > button:focus-visible { outline: 3px dashed Highlight }
+}

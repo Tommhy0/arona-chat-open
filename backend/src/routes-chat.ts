@@ -223,6 +223,7 @@ import {
   type LiveSubscriber,
 } from "./chat-stream";
 import { TOOLS, getAvailableTools } from "./tools";
+import { buildChatRequestBody, resolveChatEndpointUrl, resolveProviderProtocol, type GenericChatMessage, type GenericToolDefinition } from "./llm-adapter";
 import { type UsageSummary } from "@arona-chat/shared";
 import { SessionRepository, MessageRepository, AttachmentRepository } from "./repositories";
 
@@ -480,51 +481,34 @@ app.post("/api/chat/stream", async (c) => {
   );
 
   const apiEndpoint = providerResolution.endpoint;
-  const useChatCompletionsApi = isChatCompletionsEndpoint(apiEndpoint);
-  const responseInput = openRouterMessages.map((item) => ({
-    type: "message" as const,
-    role: item.role,
-    content: toResponsesInputContent(item.content),
-  }));
-  const plugins: Array<Record<string, unknown>> = [];
-  const tools = chatSettings.web_search_enabled ? getAvailableTools() : [];
-
-  if (hasPdfAttachment) {
-    plugins.push({
-      id: "file-parser",
-      pdf: { engine: "mistral-ocr" },
-    });
-  }
-  
+  const resolvedProtocol = resolveProviderProtocol(apiEndpoint, providerResolution.apiKey, providerResolution.protocol);
+  const useChatCompletionsApi = resolvedProtocol === "openai-chat" || resolvedProtocol === "azure-openai";
+  const tools = chatSettings.web_search_enabled ? (getAvailableTools() as GenericToolDefinition[]) : [];
   const isReasoningExcluded = shouldExcludeReasoning(selectedModelId, selectedModel);
-  const includeReasoningField = !isReasoningExcluded && chatSettings.reasoning_effort && chatSettings.reasoning_effort !== "default";
 
-  const upstreamRequestBody = useChatCompletionsApi
-    ? {
-        model: selectedModel,
-        messages: openRouterMessages,
-        stream: true,
-        ...(!chatSettings.disable_max_output_tokens ? { max_tokens: maxOverride } : {}),
-        ...(providerResolution.isBuiltIn ? { service_tier: chatSettings.service_tier } : {}),
-        ...(includeReasoningField ? { reasoning: { effort: chatSettings.reasoning_effort } } : {}),
-        ...(tools.length > 0 ? { tools, tool_choice: "auto" } : {}),
-        ...(plugins.length > 0 ? { plugins } : {}),
-      }
-    : {
-        model: selectedModel,
-        input: responseInput,
-        stream: true,
-        ...(!chatSettings.disable_max_output_tokens ? { max_output_tokens: maxOverride } : {}),
-        ...(providerResolution.isBuiltIn ? { service_tier: chatSettings.service_tier } : {}),
-        ...(includeReasoningField ? { reasoning: { effort: chatSettings.reasoning_effort } } : {}),
-        ...(plugins.length > 0 ? { plugins } : {}),
-      };
+  const upstreamRequestBody = buildChatRequestBody({
+    endpoint: apiEndpoint,
+    protocol: resolvedProtocol,
+    modelName: selectedModel,
+    messages: openRouterMessages as GenericChatMessage[],
+    stream: true,
+    maxOutputTokens: maxOverride,
+    disableMaxOutputTokens: Boolean(chatSettings.disable_max_output_tokens),
+    reasoningEffort: chatSettings.reasoning_effort,
+    excludeReasoning: isReasoningExcluded,
+    serviceTier: chatSettings.service_tier,
+    isBuiltIn: providerResolution.isBuiltIn,
+    tools,
+    hasPdfAttachment,
+  });
+  const resolvedChatUrl = resolveChatEndpointUrl(apiEndpoint, resolvedProtocol, selectedModel, true);
   if (logLevel === "TRACE") {
     logTrace("chat.upstream_request", {
       ...buildRequestLogPayload(c),
       session_id: sessionId,
       model: selectedModel,
-      endpoint: apiEndpoint,
+      protocol: resolvedProtocol,
+      endpoint: resolvedChatUrl,
       body: upstreamRequestBody,
     });
   }
@@ -554,6 +538,8 @@ app.post("/api/chat/stream", async (c) => {
         selected_model: selectedModel,
         chat_settings: chatSettings,
         use_chat_completions_api: useChatCompletionsApi,
+        api_protocol: resolvedProtocol,
+        has_pdf_attachment: hasPdfAttachment,
         api_endpoint: apiEndpoint,
         api_key: providerResolution.apiKey,
         request_url: c.req.url,

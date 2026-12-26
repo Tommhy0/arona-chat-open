@@ -1,5 +1,6 @@
 import type { StateCreator } from "zustand";
 import { startAuthentication, startRegistration } from "@simplewebauthn/browser";
+import { IS_DESKTOP_APP, DESKTOP_TOKEN } from "../../config";
 import {
   type Store,
   type UserProfile,
@@ -77,6 +78,56 @@ export interface AuthSliceActions {
 
 export type AuthSlice = AuthSliceState & AuthSliceActions;
 
+const buildPreviewAiProviders = () => {
+  const now = Date.now();
+  return [
+    {
+      id: "preview-provider-uuid",
+      name: "Preview OpenAI",
+      endpoint: "https://api.openai.com/v1",
+      protocol: "openai-chat" as const,
+      api_key_masked: "sk-pro...9def",
+      is_built_in: false,
+      owner_id: "preview-user",
+      owner_email: "Preview Sensei",
+      visibility: "private" as const,
+      created_at: now,
+      updated_at: now,
+    },
+    {
+      id: "preview-deepseek-provider",
+      name: "DeepSeek (示例)",
+      endpoint: "https://api.deepseek.com/v1",
+      protocol: "openai-chat" as const,
+      api_key_masked: "sk-ds8...12ab",
+      is_built_in: false,
+      owner_id: "preview-user",
+      owner_email: "Preview Sensei",
+      visibility: "private" as const,
+      created_at: now,
+      updated_at: now,
+    },
+  ];
+};
+
+const buildPreviewAiModels = () => {
+  const now = Date.now();
+  return [
+    {
+      id: "preview-model-uuid",
+      provider_id: "preview-provider-uuid",
+      model_id: "openai/gpt-4o",
+      name: "GPT-4o (Preview)",
+      input_usd_per_million: 2.5,
+      output_usd_per_million: 10,
+      is_active: true,
+      created_at: now,
+      updated_at: now,
+      provider_name: "Preview OpenAI",
+    },
+  ];
+};
+
 export const createAuthSlice: StateCreator<Store, [], [], AuthSlice> = (set, get) => ({
   authReady: false,
   authLoading: false,
@@ -102,6 +153,10 @@ export const createAuthSlice: StateCreator<Store, [], [], AuthSlice> = (set, get
   setToken: (token) => set({ token }),
 
   refreshClerkToken: async (force = false) => {
+    if (IS_DESKTOP_APP && DESKTOP_TOKEN) {
+      set({ token: DESKTOP_TOKEN });
+      return DESKTOP_TOKEN;
+    }
     const { clerkGetToken } = get();
     if (!clerkGetToken) {
       const token = localStorage.getItem(TOKEN_STORAGE_KEY);
@@ -141,6 +196,7 @@ export const createAuthSlice: StateCreator<Store, [], [], AuthSlice> = (set, get
         token: null,
         previewMode: true,
         isAdmin: true,
+        canManageAi: true,
         backendBuildHash: "preview",
         backendBuildTime: "",
         instanceId: "preview-user",
@@ -169,47 +225,9 @@ export const createAuthSlice: StateCreator<Store, [], [], AuthSlice> = (set, get
         attachmentLibraryLoading: false,
         libraryItems: [],
         libraryLoading: false,
-        aiProviders: [
-          {
-            id: 'preview-provider-uuid',
-            name: 'Preview Provider',
-            endpoint: 'https://api.openai.com/v1',
-            api_key_masked: 'sk-preview-123...def',
-            is_built_in: false,
-            owner_id: null,
-            owner_email: null,
-            visibility: 'private',
-            created_at: Date.now(),
-            updated_at: Date.now(),
-          },
-          {
-            id: 'preview-error-provider',
-            name: 'Error Provider',
-            endpoint: 'https://api.example.com',
-            api_key_masked: 'Decrypt Error',
-            is_built_in: false,
-            owner_id: null,
-            owner_email: null,
-            visibility: 'private',
-            created_at: Date.now(),
-            updated_at: Date.now(),
-          }
-        ],
+        aiProviders: buildPreviewAiProviders(),
         aiProvidersLoading: false,
-        aiModels: [
-          {
-            id: 'preview-model-uuid',
-            provider_id: 'preview-provider-uuid',
-            model_id: 'openai/gpt-4o',
-            name: 'GPT-4o (Preview)',
-            input_usd_per_million: 2.5,
-            output_usd_per_million: 10,
-            is_active: true,
-            created_at: Date.now(),
-            updated_at: Date.now(),
-            provider_name: 'Preview Provider',
-          }
-        ],
+        aiModels: buildPreviewAiModels(),
         aiModelsLoading: false,
         encryptionKeyReady: true,
         streamFailure: null,
@@ -217,8 +235,8 @@ export const createAuthSlice: StateCreator<Store, [], [], AuthSlice> = (set, get
       return;
     }
 
-    let effectiveToken = localStorage.getItem(TOKEN_STORAGE_KEY);
-    if (clerkGetToken) {
+    let effectiveToken = IS_DESKTOP_APP && DESKTOP_TOKEN ? DESKTOP_TOKEN : localStorage.getItem(TOKEN_STORAGE_KEY);
+    if (!IS_DESKTOP_APP && clerkGetToken) {
       try {
         effectiveToken = await clerkGetToken();
       } catch (error) {
@@ -456,6 +474,7 @@ export const createAuthSlice: StateCreator<Store, [], [], AuthSlice> = (set, get
       token: null,
       previewMode: true,
       isAdmin: true,
+      canManageAi: true,
       backendBuildHash: "preview",
       backendBuildTime: "",
       instanceId: "preview-user",
@@ -483,11 +502,11 @@ export const createAuthSlice: StateCreator<Store, [], [], AuthSlice> = (set, get
       attachmentLibraryLoading: false,
       libraryItems: [],
       libraryLoading: false,
-      aiProviders: [],
+      aiProviders: buildPreviewAiProviders(),
       aiProvidersLoading: false,
-      aiModels: [],
+      aiModels: buildPreviewAiModels(),
       aiModelsLoading: false,
-      encryptionKeyReady: false,
+      encryptionKeyReady: true,
       adminUsers: [],
       adminUsersLoading: false,
       streamRecovery: null,
