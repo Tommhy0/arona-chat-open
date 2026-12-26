@@ -19,8 +19,25 @@ import {
 import { previewPersonaReply } from "../../utils/persona";
 import { toLifecycleSessionKey } from "../../utils/personaLifecycle";
 
+export interface BtwThreadRecord {
+  key: string;
+  anchorSessionId: string | null;
+  anchorMessageId: string | null;
+  anchorLabel: string | null;
+  anchorSnapshot: BtwContextMessage[];
+  useAnchorContext: boolean;
+  persona: "arona" | "plana";
+  messages: BtwMessage[];
+  streaming: boolean;
+  streamingContent: string;
+  error: string | null;
+}
+
 export interface BtwSliceState {
   btwOpen: boolean;
+  btwActiveThreadKey: string | null;
+  btwThreadsByKey: Record<string, BtwThreadRecord>;
+  btwLastThreadKeyBySession: Record<string, string>;
   btwAnchorSessionId: string | null;
   btwAnchorMessageId: string | null;
   btwAnchorLabel: string | null;
@@ -38,6 +55,7 @@ export interface BtwSliceActions {
   openBtw: (anchorMessageId?: string | null) => void;
   closeBtw: () => void;
   toggleBtw: () => void;
+  syncBtwForSession: (sessionId: string | null, messages?: Message[]) => void;
   setBtwUseAnchorContext: (useAnchor: boolean) => void;
   setBtwPersona: (persona: "arona" | "plana") => void;
   setBtwDraft: (sessionId: string | null, draft: string) => void;
@@ -50,8 +68,22 @@ export interface BtwSliceActions {
 
 export type BtwSlice = BtwSliceState & BtwSliceActions;
 
-let btwAbortController: AbortController | null = null;
-let btwRequestSeq = 0;
+const btwAbortControllersByKey = new Map<string, AbortController>();
+const btwRequestSeqByKey = new Map<string, number>();
+
+function buildBtwThreadKey(sessionId: string | null, anchorMessageId: string | null): string {
+  return `${toLifecycleSessionKey(sessionId)}::${anchorMessageId ?? "__standalone__"}`;
+}
+
+function nextBtwSeqForKey(key: string): number {
+  const next = (btwRequestSeqByKey.get(key) ?? 0) + 1;
+  btwRequestSeqByKey.set(key, next);
+  return next;
+}
+
+function isLatestBtwSeq(key: string, seq: number): boolean {
+  return btwRequestSeqByKey.get(key) === seq;
+}
 
 function buildAnchorSnapshot(
   messages: Message[],
@@ -83,24 +115,153 @@ function buildAnchorSnapshot(
   };
 }
 
+function projectThread(thread: BtwThreadRecord | null, fallbackPersona: "arona" | "plana" = "arona") {
+  if (!thread) {
+    return {
+      btwAnchorSessionId: null,
+      btwAnchorMessageId: null,
+      btwAnchorLabel: null,
+      btwAnchorSnapshot: [] as BtwContextMessage[],
+      btwUseAnchorContext: true,
+      btwPersona: fallbackPersona,
+      btwMessages: [] as BtwMessage[],
+      btwStreaming: false,
+      btwStreamingContent: "",
+      btwError: null as string | null,
+    };
+  }
+  return {
+    btwAnchorSessionId: thread.anchorSessionId,
+    btwAnchorMessageId: thread.anchorMessageId,
+    btwAnchorLabel: thread.anchorLabel,
+    btwAnchorSnapshot: thread.anchorSnapshot,
+    btwUseAnchorContext: thread.useAnchorContext,
+    btwPersona: thread.persona,
+    btwMessages: thread.messages,
+    btwStreaming: thread.streaming,
+    btwStreamingContent: thread.streamingContent,
+    btwError: thread.error,
+  };
+}
+
+function createFreshThread(
+  sessionId: string | null,
+  messages: Message[],
+  anchorMessageId: string | null,
+  persona: "arona" | "plana",
+): BtwThreadRecord {
+  const { snapshot, resolvedAnchorId, label } = buildAnchorSnapshot(messages, anchorMessageId);
+  return {
+    key: buildBtwThreadKey(sessionId, resolvedAnchorId),
+    anchorSessionId: sessionId,
+    anchorMessageId: resolvedAnchorId,
+    anchorLabel: label,
+    anchorSnapshot: snapshot,
+    useAnchorContext: true,
+    persona,
+    messages: [],
+    streaming: false,
+    streamingContent: "",
+    error: null,
+  };
+}
+
 export const createBtwSlice: StateCreator<Store, [], [], BtwSlice> = (set, get) => {
-  const executeBtwTurn = async (promptText: string, existingHistory: BtwMessage[]) => {
-    const reqSeq = ++btwRequestSeq;
-    const persona = get().btwPersona;
-    const anchorSessionId = get().btwAnchorSessionId;
-    const useAnchor = get().btwUseAnchorContext;
-    const anchorSnapshot = useAnchor ? get().btwAnchorSnapshot : [];
+  /**
+   * Mutates a single BTW thread strictly by its immutable `ownerKey`,
+   * projecting onto the visible panel fields ONLY if `ownerKey` is still active.
+   */
+  const patchThreadByKey = (
+    ownerKey: string,
+    updater: (thread: BtwThreadRecord) => BtwThreadRecord,
+  ) => {
+    set((state) => {
+      const existing = state.btwThreadsByKey[ownerKey];
+      if (!existing) return state;
+      const updated = updater(existing);
+      const nextThreads = {
+        ...state.btwThreadsByKey,
+        [ownerKey]: updated,
+      };
+      if (state.btwActiveThreadKey === ownerKey) {
+        return {
+          btwThreadsByKey: nextThreads,
+          ...projectThread(updated, state.btwPersona),
+        };
+      }
+      return { btwThreadsByKey: nextThreads };
+    });
+  };
+
+  const resolveThreadForSession = (
+    state: Store,
+    sessionId: string | null,
+    messages: Message[],
+    explicitAnchorId: string | null,
+  ): BtwThreadRecord => {
+    const activePersona: "arona" | "plana" = state.selectedPersona === "plana" ? "plana" : "arona";
+    const sessKey = toLifecycleSessionKey(sessionId);
+
+    if (explicitAnchorId !== null) {
+      const { snapshot, resolvedAnchorId, label } = buildAnchorSnapshot(messages, explicitAnchorId);
+      const targetKey = buildBtwThreadKey(sessionId, resolvedAnchorId);
+      const existing = state.btwThreadsByKey[targetKey];
+      if (existing) return existing;
+      return {
+        key: targetKey,
+        anchorSessionId: sessionId,
+        anchorMessageId: resolvedAnchorId,
+        anchorLabel: label,
+        anchorSnapshot: snapshot,
+        useAnchorContext: true,
+        persona: activePersona,
+        messages: [],
+        streaming: false,
+        streamingContent: "",
+        error: null,
+      };
+    }
+
+    // Global dock reopen (`explicitAnchorId === null`):
+    // Restore this session's own last BTW thread if it already has history or an in-flight stream;
+    // NEVER reuse another session's BTW messages or overwrite an active thread's frozen anchor.
+    const lastKey = state.btwLastThreadKeyBySession[sessKey];
+    const saved = lastKey ? state.btwThreadsByKey[lastKey] : undefined;
+    if (saved && saved.anchorSessionId === sessionId && (saved.messages.length > 0 || saved.streaming)) {
+      return saved;
+    }
+
+    // Fresh empty thread anchored to this session's current latest message (or reuse if exact key already has history)
+    const fresh = createFreshThread(sessionId, messages, null, saved?.persona ?? activePersona);
+    const existingAtFresh = state.btwThreadsByKey[fresh.key];
+    if (existingAtFresh && existingAtFresh.anchorSessionId === sessionId && (existingAtFresh.messages.length > 0 || existingAtFresh.streaming)) {
+      return existingAtFresh;
+    }
+    return fresh;
+  };
+
+  const executeBtwTurn = async (ownerKey: string, promptText: string, existingHistory: BtwMessage[]) => {
+    const snapshotThread = get().btwThreadsByKey[ownerKey];
+    if (!snapshotThread) return;
+
+    // Capture immutable request ownership at dispatch time so session/anchor switches NEVER relabel this request
+    const reqSeq = nextBtwSeqForKey(ownerKey);
+    const persona = snapshotThread.persona;
+    const anchorSessionId = snapshotThread.anchorSessionId;
+    const useAnchor = snapshotThread.useAnchorContext;
+    const anchorSnapshot = useAnchor ? snapshotThread.anchorSnapshot : [];
     const selectedModelId = get().selectedModel;
     const selectedModelLabel = get().models.find((m) => m.id === selectedModelId)?.name || selectedModelId || null;
 
     const controller = new AbortController();
-    btwAbortController = controller;
+    btwAbortControllersByKey.set(ownerKey, controller);
 
-    set({
-      btwStreaming: true,
-      btwStreamingContent: "",
-      btwError: null,
-    });
+    patchThreadByKey(ownerKey, (t) => ({
+      ...t,
+      streaming: true,
+      streamingContent: "",
+      error: null,
+    }));
 
     if (get().previewMode) {
       try {
@@ -121,13 +282,13 @@ export const createBtwSlice: StateCreator<Store, [], [], BtwSlice> = (set, get) 
         );
         let streamed = "";
         for (let i = 0; i < baseReply.length; i += 6) {
-          if (controller.signal.aborted || reqSeq !== btwRequestSeq) return;
+          if (controller.signal.aborted || !isLatestBtwSeq(ownerKey, reqSeq)) return;
           await new Promise<void>((resolve) => window.setTimeout(resolve, PREVIEW_STREAM_CHUNK_DELAY_MS));
-          if (controller.signal.aborted || reqSeq !== btwRequestSeq) return;
+          if (controller.signal.aborted || !isLatestBtwSeq(ownerKey, reqSeq)) return;
           streamed += baseReply.slice(i, i + 6);
-          set({ btwStreamingContent: streamed });
+          patchThreadByKey(ownerKey, (t) => ({ ...t, streamingContent: streamed }));
         }
-        if (reqSeq !== btwRequestSeq) return;
+        if (controller.signal.aborted || !isLatestBtwSeq(ownerKey, reqSeq)) return;
         const assistantMsg: BtwMessage = {
           id: crypto.randomUUID(),
           role: "assistant",
@@ -136,16 +297,25 @@ export const createBtwSlice: StateCreator<Store, [], [], BtwSlice> = (set, get) 
           persona,
           model: selectedModelLabel,
         };
-        set((state) => ({
-          btwMessages: [...state.btwMessages, assistantMsg],
-          btwStreaming: false,
-          btwStreamingContent: "",
+        patchThreadByKey(ownerKey, (t) => ({
+          ...t,
+          messages: [...t.messages, assistantMsg],
+          streaming: false,
+          streamingContent: "",
+          error: null,
         }));
       } catch (err) {
-        if (controller.signal.aborted || reqSeq !== btwRequestSeq) return;
-        set({ btwStreaming: false, btwError: getErrorMessage(err) });
+        if (controller.signal.aborted || !isLatestBtwSeq(ownerKey, reqSeq)) return;
+        patchThreadByKey(ownerKey, (t) => ({
+          ...t,
+          streaming: false,
+          streamingContent: "",
+          error: getErrorMessage(err),
+        }));
       } finally {
-        if (btwAbortController === controller) btwAbortController = null;
+        if (btwAbortControllersByKey.get(ownerKey) === controller) {
+          btwAbortControllersByKey.delete(ownerKey);
+        }
       }
       return;
     }
@@ -214,8 +384,9 @@ export const createBtwSlice: StateCreator<Store, [], [], BtwSlice> = (set, get) 
         const type = typeof parsed.type === "string" ? parsed.type : "";
         if (type === "content_delta" && typeof parsed.content_delta === "string") {
           accumulated += parsed.content_delta;
-          if (reqSeq === btwRequestSeq) {
-            set({ btwStreamingContent: stripThinkingContent(accumulated) });
+          if (isLatestBtwSeq(ownerKey, reqSeq)) {
+            const visible = stripThinkingContent(accumulated);
+            patchThreadByKey(ownerKey, (t) => ({ ...t, streamingContent: visible }));
           }
         } else if (type === "done" && typeof parsed.model === "string" && parsed.model.trim()) {
           resolvedModel = parsed.model.trim();
@@ -227,7 +398,7 @@ export const createBtwSlice: StateCreator<Store, [], [], BtwSlice> = (set, get) 
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
-        if (controller.signal.aborted || reqSeq !== btwRequestSeq) break;
+        if (controller.signal.aborted || !isLatestBtwSeq(ownerKey, reqSeq)) break;
         buffer += decoder.decode(value, { stream: true });
         while (true) {
           const match = /\r?\n\r?\n/.exec(buffer);
@@ -238,11 +409,11 @@ export const createBtwSlice: StateCreator<Store, [], [], BtwSlice> = (set, get) 
         }
       }
       buffer += decoder.decode();
-      if (buffer.trim() && !controller.signal.aborted && reqSeq === btwRequestSeq) {
+      if (buffer.trim() && !controller.signal.aborted && isLatestBtwSeq(ownerKey, reqSeq)) {
         handleBlock(buffer);
       }
 
-      if (controller.signal.aborted || reqSeq !== btwRequestSeq) {
+      if (controller.signal.aborted || !isLatestBtwSeq(ownerKey, reqSeq)) {
         return;
       }
 
@@ -255,31 +426,36 @@ export const createBtwSlice: StateCreator<Store, [], [], BtwSlice> = (set, get) 
         persona,
         model: resolvedModel,
       };
-      set((state) => ({
-        btwMessages: [...state.btwMessages, assistantMsg],
-        btwStreaming: false,
-        btwStreamingContent: "",
-        btwError: null,
+      patchThreadByKey(ownerKey, (t) => ({
+        ...t,
+        messages: [...t.messages, assistantMsg],
+        streaming: false,
+        streamingContent: "",
+        error: null,
       }));
     } catch (error) {
-      if (controller.signal.aborted || reqSeq !== btwRequestSeq) {
+      if (controller.signal.aborted || !isLatestBtwSeq(ownerKey, reqSeq)) {
         return;
       }
       const message = getErrorMessage(error);
-      set({
-        btwStreaming: false,
-        btwStreamingContent: "",
-        btwError: message,
-      });
+      patchThreadByKey(ownerKey, (t) => ({
+        ...t,
+        streaming: false,
+        streamingContent: "",
+        error: message,
+      }));
     } finally {
-      if (btwAbortController === controller) {
-        btwAbortController = null;
+      if (btwAbortControllersByKey.get(ownerKey) === controller) {
+        btwAbortControllersByKey.delete(ownerKey);
       }
     }
   };
 
   return {
     btwOpen: false,
+    btwActiveThreadKey: null,
+    btwThreadsByKey: {},
+    btwLastThreadKeyBySession: {},
     btwAnchorSessionId: null,
     btwAnchorMessageId: null,
     btwAnchorLabel: null,
@@ -294,37 +470,21 @@ export const createBtwSlice: StateCreator<Store, [], [], BtwSlice> = (set, get) 
 
     openBtw: (anchorMessageId = null) => {
       const state = get();
-      const activePersona: "arona" | "plana" = state.selectedPersona === "plana" ? "plana" : "arona";
-      const currentSessionId = state.sessionId;
-      const anchorChanged =
-        anchorMessageId !== null
-          ? anchorMessageId !== state.btwAnchorMessageId || currentSessionId !== state.btwAnchorSessionId
-          : !state.btwOpen && currentSessionId !== state.btwAnchorSessionId;
-
-      if (anchorChanged || !state.btwAnchorLabel) {
-        const { snapshot, resolvedAnchorId, label } = buildAnchorSnapshot(state.messages, anchorMessageId);
-        // Only reset side-chat thread when explicitly re-anchoring to a different message or session while not streaming
-        const shouldResetThread =
-          !state.btwStreaming &&
-          (anchorMessageId !== null &&
-            (resolvedAnchorId !== state.btwAnchorMessageId || currentSessionId !== state.btwAnchorSessionId));
-        set({
-          btwOpen: true,
-          btwAnchorSessionId: currentSessionId,
-          btwAnchorMessageId: resolvedAnchorId,
-          btwAnchorLabel: label,
-          btwAnchorSnapshot: snapshot,
-          btwPersona: state.btwMessages.length === 0 ? activePersona : state.btwPersona,
-          ...(shouldResetThread
-            ? { btwMessages: [], btwStreamingContent: "", btwError: null }
-            : {}),
-        });
-      } else {
-        set({
-          btwOpen: true,
-          btwPersona: state.btwMessages.length === 0 ? activePersona : state.btwPersona,
-        });
-      }
+      const sessKey = toLifecycleSessionKey(state.sessionId);
+      const target = resolveThreadForSession(state, state.sessionId, state.messages, anchorMessageId);
+      set((curr) => ({
+        btwOpen: true,
+        btwActiveThreadKey: target.key,
+        btwThreadsByKey: {
+          ...curr.btwThreadsByKey,
+          [target.key]: target,
+        },
+        btwLastThreadKeyBySession: {
+          ...curr.btwLastThreadKeyBySession,
+          [sessKey]: target.key,
+        },
+        ...projectThread(target, curr.btwPersona),
+      }));
     },
 
     closeBtw: () => {
@@ -339,13 +499,64 @@ export const createBtwSlice: StateCreator<Store, [], [], BtwSlice> = (set, get) 
       }
     },
 
+    syncBtwForSession: (sessionId, messagesOverride) => {
+      const state = get();
+      const msgs = messagesOverride ?? state.messages;
+      const sessKey = toLifecycleSessionKey(sessionId);
+      const activePersona: "arona" | "plana" = state.selectedPersona === "plana" ? "plana" : "arona";
+
+      if (state.btwOpen) {
+        const target = resolveThreadForSession(state, sessionId, msgs, null);
+        set((curr) => ({
+          btwActiveThreadKey: target.key,
+          btwThreadsByKey: {
+            ...curr.btwThreadsByKey,
+            [target.key]: target,
+          },
+          btwLastThreadKeyBySession: {
+            ...curr.btwLastThreadKeyBySession,
+            [sessKey]: target.key,
+          },
+          ...projectThread(target, activePersona),
+        }));
+        return;
+      }
+
+      // Even when drawer is closed, keep the projected fields aligned with the active session's
+      // own saved BTW thread (or clean empty state) so dock badge counts never leak across sessions.
+      const lastKey = state.btwLastThreadKeyBySession[sessKey];
+      const saved = lastKey ? state.btwThreadsByKey[lastKey] : undefined;
+      if (saved && saved.anchorSessionId === sessionId) {
+        set({
+          btwActiveThreadKey: saved.key,
+          ...projectThread(saved, activePersona),
+        });
+      } else {
+        set({
+          btwActiveThreadKey: null,
+          ...projectThread(null, activePersona),
+        });
+      }
+    },
+
     setBtwUseAnchorContext: (useAnchor) => {
-      set({ btwUseAnchorContext: useAnchor });
+      const key = get().btwActiveThreadKey;
+      if (!key) {
+        set({ btwUseAnchorContext: useAnchor });
+        return;
+      }
+      patchThreadByKey(key, (t) => ({ ...t, useAnchorContext: useAnchor }));
     },
 
     setBtwPersona: (persona) => {
-      if (get().btwStreaming) return;
-      set({ btwPersona: persona });
+      const state = get();
+      if (state.btwStreaming) return;
+      const key = state.btwActiveThreadKey;
+      if (!key) {
+        set({ btwPersona: persona });
+        return;
+      }
+      patchThreadByKey(key, (t) => (t.streaming ? t : { ...t, persona }));
     },
 
     setBtwDraft: (sessionId, draft) => {
@@ -360,27 +571,44 @@ export const createBtwSlice: StateCreator<Store, [], [], BtwSlice> = (set, get) 
 
     sendBtwMessage: async (content) => {
       const trimmed = content.trim();
-      if (!trimmed || get().btwStreaming) return;
+      if (!trimmed) return;
+      if (!get().btwActiveThreadKey || !get().btwThreadsByKey[get().btwActiveThreadKey!]) {
+        get().openBtw(null);
+      }
+      const ownerKey = get().btwActiveThreadKey;
+      if (!ownerKey) return;
+      const activeThread = get().btwThreadsByKey[ownerKey];
+      if (!activeThread || activeThread.streaming) return;
+
       const userMsg: BtwMessage = {
         id: crypto.randomUUID(),
         role: "user",
         content: trimmed,
         created_at: Date.now(),
       };
-      const nextHistory = [...get().btwMessages, userMsg];
-      set({ btwMessages: nextHistory, btwError: null });
-      await executeBtwTurn(trimmed, nextHistory);
+      const nextHistory = [...activeThread.messages, userMsg];
+      patchThreadByKey(ownerKey, (t) => ({
+        ...t,
+        messages: nextHistory,
+        error: null,
+      }));
+      await executeBtwTurn(ownerKey, trimmed, nextHistory);
     },
 
     stopBtwStreaming: () => {
-      if (!get().btwStreaming) return;
-      btwRequestSeq += 1;
-      if (btwAbortController) {
-        btwAbortController.abort();
-        btwAbortController = null;
+      const ownerKey = get().btwActiveThreadKey;
+      if (!ownerKey) return;
+      const activeThread = get().btwThreadsByKey[ownerKey];
+      if (!activeThread || !activeThread.streaming) return;
+
+      nextBtwSeqForKey(ownerKey);
+      const controller = btwAbortControllersByKey.get(ownerKey);
+      if (controller) {
+        controller.abort();
+        btwAbortControllersByKey.delete(ownerKey);
       }
-      const partial = stripThinkingContent(get().btwStreamingContent).trim();
-      const persona = get().btwPersona;
+      const partial = stripThinkingContent(activeThread.streamingContent).trim();
+      const persona = activeThread.persona;
       if (partial) {
         const partialMsg: BtwMessage = {
           id: crypto.randomUUID(),
@@ -390,23 +618,29 @@ export const createBtwSlice: StateCreator<Store, [], [], BtwSlice> = (set, get) 
           persona,
           model: get().models.find((m) => m.id === get().selectedModel)?.name || get().selectedModel || null,
         };
-        set((state) => ({
-          btwMessages: [...state.btwMessages, partialMsg],
-          btwStreaming: false,
-          btwStreamingContent: "",
+        patchThreadByKey(ownerKey, (t) => ({
+          ...t,
+          messages: [...t.messages, partialMsg],
+          streaming: false,
+          streamingContent: "",
         }));
       } else {
-        set({
-          btwStreaming: false,
-          btwStreamingContent: "",
-        });
+        patchThreadByKey(ownerKey, (t) => ({
+          ...t,
+          streaming: false,
+          streamingContent: "",
+        }));
       }
       get().pushToast("已停止侧聊输出。", "info");
     },
 
     retryLastBtwMessage: async () => {
-      if (get().btwStreaming) return;
-      const msgs = get().btwMessages;
+      const ownerKey = get().btwActiveThreadKey;
+      if (!ownerKey) return;
+      const activeThread = get().btwThreadsByKey[ownerKey];
+      if (!activeThread || activeThread.streaming) return;
+
+      const msgs = activeThread.messages;
       let lastUserIdx = -1;
       for (let i = msgs.length - 1; i >= 0; i -= 1) {
         if (msgs[i].role === "user") {
@@ -416,21 +650,37 @@ export const createBtwSlice: StateCreator<Store, [], [], BtwSlice> = (set, get) 
       }
       if (lastUserIdx < 0) return;
       const trimmedHistory = msgs.slice(0, lastUserIdx + 1);
-      set({ btwMessages: trimmedHistory, btwError: null });
-      await executeBtwTurn(trimmedHistory[lastUserIdx].content, trimmedHistory);
+      patchThreadByKey(ownerKey, (t) => ({
+        ...t,
+        messages: trimmedHistory,
+        error: null,
+      }));
+      await executeBtwTurn(ownerKey, trimmedHistory[lastUserIdx].content, trimmedHistory);
     },
 
     clearBtwMessages: () => {
-      if (get().btwStreaming) {
+      const ownerKey = get().btwActiveThreadKey;
+      if (!ownerKey) {
+        set({ btwMessages: [], btwStreamingContent: "", btwError: null });
+        return;
+      }
+      if (get().btwThreadsByKey[ownerKey]?.streaming) {
         get().stopBtwStreaming();
       }
-      set({ btwMessages: [], btwStreamingContent: "", btwError: null });
+      patchThreadByKey(ownerKey, (t) => ({
+        ...t,
+        messages: [],
+        streamingContent: "",
+        error: null,
+      }));
     },
 
     promoteBtwToSession: async () => {
       const state = get();
-      if (state.btwStreaming) return null;
-      const valid = state.btwMessages.filter((m) => !m.error && m.content.trim().length > 0);
+      const ownerKey = state.btwActiveThreadKey;
+      const activeThread = ownerKey ? state.btwThreadsByKey[ownerKey] : null;
+      if (!activeThread || activeThread.streaming) return null;
+      const valid = activeThread.messages.filter((m) => !m.error && m.content.trim().length > 0);
       if (valid.length === 0) {
         state.pushToast("侧聊还没有可保存的对话内容。", "info");
         return null;
@@ -438,6 +688,23 @@ export const createBtwSlice: StateCreator<Store, [], [], BtwSlice> = (set, get) 
 
       const firstUser = valid.find((m) => m.role === "user")?.content.trim() || "侧聊对话";
       const suggestedTitle = `${firstUser.slice(0, 32)} (侧聊)`;
+      const originSessionId = activeThread.anchorSessionId;
+      const originAnchorId = activeThread.anchorMessageId;
+      const originPersona = activeThread.persona;
+
+      const removePromotedThread = (
+        threads: Record<string, BtwThreadRecord>,
+        lastMap: Record<string, string>,
+      ) => {
+        const nextThreads = { ...threads };
+        delete nextThreads[activeThread.key];
+        const nextLast = { ...lastMap };
+        const originSessKey = toLifecycleSessionKey(originSessionId);
+        if (nextLast[originSessKey] === activeThread.key) {
+          delete nextLast[originSessKey];
+        }
+        return { nextThreads, nextLast };
+      };
 
       if (state.previewMode) {
         const newSessionId = crypto.randomUUID();
@@ -448,31 +715,35 @@ export const createBtwSlice: StateCreator<Store, [], [], BtwSlice> = (set, get) 
           created_at: now,
           archived_at: null,
           pinned_at: null,
-          parent_session_id: state.btwAnchorSessionId,
-          forked_from_message_id: state.btwAnchorMessageId,
-          forked_at: state.btwAnchorSessionId ? now : null,
+          parent_session_id: originSessionId,
+          forked_from_message_id: originAnchorId,
+          forked_at: originSessionId ? now : null,
         };
         const persisted: Message[] = valid.map((m, idx) => ({
           id: crypto.randomUUID(),
           session_id: newSessionId,
           role: m.role,
-          content: m.content,
+          content: m.role === "assistant" ? stripThinkingContent(m.content) : m.content,
           attachments: [],
           created_at: m.created_at || now + idx,
           model: m.role === "assistant" ? (m.model ?? null) : null,
-          persona: m.role === "assistant" ? ((m.persona ?? state.btwPersona) as ChatPersona) : null,
+          persona: m.role === "assistant" ? ((m.persona ?? originPersona) as ChatPersona) : null,
           reasoning_summary: null,
         }));
         previewSessionMessages.set(newSessionId, persisted);
-        set((curr) => ({
-          sessions: [newSession, ...curr.sessions],
-          sessionId: newSessionId,
-          messages: persisted,
-          btwOpen: false,
-          btwMessages: [],
-          btwStreamingContent: "",
-          btwError: null,
-        }));
+        set((curr) => {
+          const { nextThreads, nextLast } = removePromotedThread(curr.btwThreadsByKey, curr.btwLastThreadKeyBySession);
+          return {
+            sessions: [newSession, ...curr.sessions],
+            sessionId: newSessionId,
+            messages: persisted,
+            btwOpen: false,
+            btwActiveThreadKey: null,
+            btwThreadsByKey: nextThreads,
+            btwLastThreadKeyBySession: nextLast,
+            ...projectThread(null, originPersona),
+          };
+        });
         state.pushToast("已将侧聊保存为独立对话。", "success");
         return newSession;
       }
@@ -485,26 +756,30 @@ export const createBtwSlice: StateCreator<Store, [], [], BtwSlice> = (set, get) 
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             title: suggestedTitle,
-            parent_session_id: state.btwAnchorSessionId,
-            forked_from_message_id: state.btwAnchorMessageId,
+            parent_session_id: originSessionId,
+            forked_from_message_id: originAnchorId,
             messages: valid.map((m) => ({
               role: m.role,
-              content: m.content,
-              persona: m.role === "assistant" ? (m.persona ?? state.btwPersona) : null,
+              content: m.role === "assistant" ? stripThinkingContent(m.content) : m.content,
+              persona: m.role === "assistant" ? (m.persona ?? originPersona) : null,
               model: m.role === "assistant" ? (m.model ?? null) : null,
               created_at: m.created_at,
             })),
           }),
         });
-        set((curr) => ({
-          sessions: [data.session, ...curr.sessions.filter((s) => s.id !== data.session.id)],
-          sessionId: data.session.id,
-          messages: data.messages,
-          btwOpen: false,
-          btwMessages: [],
-          btwStreamingContent: "",
-          btwError: null,
-        }));
+        set((curr) => {
+          const { nextThreads, nextLast } = removePromotedThread(curr.btwThreadsByKey, curr.btwLastThreadKeyBySession);
+          return {
+            sessions: [data.session, ...curr.sessions.filter((s) => s.id !== data.session.id)],
+            sessionId: data.session.id,
+            messages: data.messages,
+            btwOpen: false,
+            btwActiveThreadKey: null,
+            btwThreadsByKey: nextThreads,
+            btwLastThreadKeyBySession: nextLast,
+            ...projectThread(null, originPersona),
+          };
+        });
         state.pushToast("已将侧聊保存为独立对话。", "success");
         return data.session;
       } catch (error) {

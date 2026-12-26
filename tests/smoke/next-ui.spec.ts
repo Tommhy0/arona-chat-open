@@ -301,6 +301,22 @@ test("Fork branch isolation, BTW side chat isolation/quote/promote, inline user 
   await expect(page.locator(".arona-msg-row")).toHaveCount(4);
   await expect(page.locator(".arona-msg-row.is-user").first()).toContainText("第一轮主线提问：测试分支起点");
 
+  // 2b. Switch to another session ("Welcome to SCHALE Terminal") and open global BTW -> ZERO cross-session BTW leakage!
+  await page.getByRole("button", { name: "Welcome to SCHALE Terminal" }).click();
+  await page.locator('.ba-float-dock[data-ba-dock="actions"] > button').filter({ hasText: "侧聊" }).click();
+  await expect(btwPanel).toBeVisible();
+  await expect(btwPanel.locator(".arona-btw-msg")).toHaveCount(0);
+  await expect(btwPanel).not.toContainText("顺便问一个旁枝问题");
+  await btwPanel.getByRole("button", { name: "关闭侧边聊天" }).click();
+
+  // Switch back to our original (non-fork) session -> its own BTW thread is still intact and ready to promote!
+  await page
+    .locator(".arona-session-item")
+    .filter({ hasText: "第一轮主线提问", hasNotText: "(分支)" })
+    .first()
+    .locator(".arona-session-item__main")
+    .click();
+
   // 3. Re-open BTW and promote side thread to a standalone persisted conversation
   await page.locator('.ba-float-dock[data-ba-dock="actions"] > button').filter({ hasText: "侧聊" }).click();
   await expect(btwPanel).toBeVisible();

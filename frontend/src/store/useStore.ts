@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { API_URL as UNIFIED_API_URL, isPreviewAvailable as UNIFIED_isPreviewAvailable } from "../config";
 import type { PersonaLifecycleEntry } from "../utils/personaLifecycle";
+import type { BtwThreadRecord } from "./slices/btwSlice";
 import type {
   AiProvider,
   AiProviderProtocol,
@@ -203,6 +204,9 @@ export interface Store {
   waitForStreamCompletion: () => Promise<void>;
 
   btwOpen: boolean;
+  btwActiveThreadKey: string | null;
+  btwThreadsByKey: Record<string, BtwThreadRecord>;
+  btwLastThreadKeyBySession: Record<string, string>;
   btwAnchorSessionId: string | null;
   btwAnchorMessageId: string | null;
   btwAnchorLabel: string | null;
@@ -217,6 +221,7 @@ export interface Store {
   openBtw: (anchorMessageId?: string | null) => void;
   closeBtw: () => void;
   toggleBtw: () => void;
+  syncBtwForSession: (sessionId: string | null, messages?: Message[]) => void;
   setBtwUseAnchorContext: (useAnchor: boolean) => void;
   setBtwPersona: (persona: "arona" | "plana") => void;
   setBtwDraft: (sessionId: string | null, draft: string) => void;

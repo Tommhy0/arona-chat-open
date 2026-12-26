@@ -257,6 +257,7 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
         streamRecovery: null,
         streamFailure: null,
       }));
+      get().syncBtwForSession(sessionId, messages);
       return;
     }
     const token = ensureToken(get().token);
@@ -274,6 +275,7 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
     try {
       const currentMessages = await fetchSessionMessages(token, sessionId);
       set({ messages: currentMessages });
+      get().syncBtwForSession(sessionId, currentMessages);
       try {
         await get().refreshUsage();
         await get().refreshSessionUsage(sessionId);
@@ -482,6 +484,7 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
       streamRecovery: null,
       streamFailure: null,
     }));
+    get().syncBtwForSession(null, []);
   },
 
   stopStreaming: () => {
@@ -1315,6 +1318,7 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
         streamRecovery: null,
         personaLifecycle: isolateLifecycleOnSessionSwitch(curr.personaLifecycle, newSessionId),
       }));
+      get().syncBtwForSession(newSessionId, copied);
       state.pushToast("已从选定消息创建独立分支对话。", "success");
       return nextSession;
     }
@@ -1342,6 +1346,7 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
         sessionUsage: ZERO_SESSION_USAGE,
         personaLifecycle: isolateLifecycleOnSessionSwitch(curr.personaLifecycle, data.session.id),
       }));
+      get().syncBtwForSession(data.session.id, data.messages);
       state.pushToast("已创建独立分支对话，原会话保持不变。", "success");
       return data.session;
     } catch (error) {
