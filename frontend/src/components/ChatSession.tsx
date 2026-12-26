@@ -7,7 +7,10 @@ import { useStore } from "../store/useStore";
 import { personaName } from "../utils/persona";
 import { LazyMarkdown } from "./LazyMarkdown";
 import { normalizeMessageMarkdown } from "../utils/normalizeMarkdown";
-import { PersonaAvatar } from "./PersonaAvatar";
+import { PersonaAvatar, SenseiAvatar } from "./PersonaAvatar";
+import { PersonaSpritePlayer } from "./PersonaSpritePlayer";
+import { isExplicitPersona } from "../utils/personaAssets";
+import { getPersonaPhaseCopy, resolveVisibleSessionLifecycle, toLifecycleSessionKey } from "../utils/personaLifecycle";
 
 export { normalizeMessageMarkdown };
 
@@ -129,10 +132,10 @@ const STARTER_CARDS: Record<
   default: [
     {
       num: "01",
-      tag: "日常问候",
-      title: "和阿罗娜打个招呼",
+      tag: "快速开始",
+      title: "梳理今日待办与重点",
       desc: "轻松开启今天在什亭之匣的对话",
-      prompt: "老师来啦！今天精神不错，帮我一起规划一下今天最重要的三件事吧。",
+      prompt: "帮我一起规划一下今天最重要的三件事吧。",
     },
     {
       num: "02",
@@ -239,17 +242,7 @@ const UserMessageRow = memo(
             </button>
           </div>
         </div>
-        {avatarUrl ? (
-          <img src={avatarUrl} alt={username} className="arona-avatar" />
-        ) : (
-          <span className="arona-avatar arona-avatar--sensei" role="img" aria-label={username}>
-            <svg viewBox="0 0 44 44" aria-hidden="true">
-              <rect width="44" height="44" rx="10" fill="#2D4C72" />
-              <circle cx="22" cy="17" r="6.8" fill="#EAF4FF" />
-              <path d="M10.5 36.5c1.6-6.2 6.2-9.5 11.5-9.5s9.9 3.3 11.5 9.5" fill="#72DAFF" />
-            </svg>
-          </span>
-        )}
+        <SenseiAvatar avatarUrl={avatarUrl} alt={username} className="arona-avatar" />
       </div>
     );
   },
@@ -387,7 +380,9 @@ export const ChatSession = ({ onScrollYChange }: ChatSessionProps) => {
     sessionId,
     messages,
     streamingMessage,
+    streamingSessionId,
     streamingPersona,
+    personaLifecycle,
     selectedPersona,
     streamRecovery,
     streamFailure,
@@ -395,6 +390,7 @@ export const ChatSession = ({ onScrollYChange }: ChatSessionProps) => {
     sendingMessage,
     profile,
     sendMessage,
+    previewAronaAngry,
     regenerateLastMessage,
     reconnectStream,
     waitForStreamCompletion,
@@ -404,7 +400,9 @@ export const ChatSession = ({ onScrollYChange }: ChatSessionProps) => {
       sessionId: state.sessionId,
       messages: state.messages,
       streamingMessage: state.streamingMessage,
+      streamingSessionId: state.streamingSessionId,
       streamingPersona: state.streamingPersona,
+      personaLifecycle: state.personaLifecycle,
       selectedPersona: state.selectedPersona,
       streamRecovery: state.streamRecovery,
       streamFailure: state.streamFailure,
@@ -412,6 +410,7 @@ export const ChatSession = ({ onScrollYChange }: ChatSessionProps) => {
       sendingMessage: state.sendingMessage,
       profile: state.profile,
       sendMessage: state.sendMessage,
+      previewAronaAngry: state.previewAronaAngry,
       regenerateLastMessage: state.regenerateLastMessage,
       reconnectStream: state.reconnectStream,
       waitForStreamCompletion: state.waitForStreamCompletion,
@@ -428,6 +427,28 @@ export const ChatSession = ({ onScrollYChange }: ChatSessionProps) => {
   const [isUserScrolledUp, setIsUserScrolledUp] = useState(false);
   const [selectedAssistantIndexByGroup, setSelectedAssistantIndexByGroup] = useState<Record<string, number>>({});
   const [quoteSelection, setQuoteSelection] = useState<QuoteSelection | null>(null);
+  const [welcomeGreetingDone, setWelcomeGreetingDone] = useState(true);
+  const [welcomePlayKey, setWelcomePlayKey] = useState(0);
+  const prevWelcomePersonaRef = useRef<ChatPersona>(selectedPersona);
+
+  useEffect(() => {
+    if (prevWelcomePersonaRef.current !== selectedPersona) {
+      prevWelcomePersonaRef.current = selectedPersona;
+      if (isExplicitPersona(selectedPersona)) {
+        const reduced =
+          typeof window !== "undefined" &&
+          typeof window.matchMedia === "function" &&
+          window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        if (!reduced) {
+          setWelcomeGreetingDone(false);
+          setWelcomePlayKey((k) => k + 1);
+          return;
+        }
+      }
+      setWelcomeGreetingDone(true);
+    }
+  }, [selectedPersona]);
+
   const visibleMessages = useMemo(() => messages.filter((item) => item.role !== "system"), [messages]);
   const renderItems = useMemo(() => buildRenderItems(visibleMessages), [visibleMessages]);
   const lastVisibleCountRef = useRef<number | null>(null);
@@ -436,8 +457,15 @@ export const ChatSession = ({ onScrollYChange }: ChatSessionProps) => {
   const lastVisibleMessage = visibleMessages.length > 0 ? visibleMessages[visibleMessages.length - 1] : null;
   const lastMessageIsAssistant = lastVisibleMessage?.role === "assistant";
   const activeStreamFailure = streamFailure?.session_id === sessionId ? streamFailure : null;
+  const isCurrentSessionStreaming =
+    sendingMessage &&
+    (streamingSessionId === null || toLifecycleSessionKey(streamingSessionId) === toLifecycleSessionKey(sessionId));
+  const streamingDisplay = useMemo(
+    () => (isCurrentSessionStreaming ? truncateIncompleteMathBlocks(stripThinkingContent(streamingMessage)) : ""),
+    [isCurrentSessionStreaming, streamingMessage],
+  );
   const hasStreamingAssistant =
-    (sendingMessage || streamingMessage.length > 0 || Boolean(activeStreamFailure)) && !lastMessageIsAssistant;
+    (isCurrentSessionStreaming || Boolean(activeStreamFailure)) && !lastMessageIsAssistant;
   const streamFailureBody = activeStreamFailure
     ? stripThinkingContent(activeStreamFailure.content).trim() || activeStreamFailure.error
     : "";
@@ -452,6 +480,38 @@ export const ChatSession = ({ onScrollYChange }: ChatSessionProps) => {
       : null;
   const canReconnectSse = Boolean(activeRecovery?.job_id) && activeRecovery?.mode === "disconnected";
   const canWaitForCompletion = Boolean(activeRecovery) && activeRecovery.mode === "disconnected";
+
+  const visibleLifecycle = useMemo(
+    () =>
+      resolveVisibleSessionLifecycle({
+        entry: personaLifecycle,
+        currentSessionId: sessionId,
+        selectedPersona,
+        sendingMessage,
+        streamingSessionId,
+        streamingPersona,
+        visibleStreamingText: streamingDisplay,
+        hasActiveFailure: Boolean(activeStreamFailure),
+        failurePersona: activeStreamFailure?.persona ?? null,
+        failureError: activeStreamFailure?.error ?? null,
+        hasActiveRecovery: Boolean(activeRecovery),
+      }),
+    [
+      personaLifecycle,
+      sessionId,
+      selectedPersona,
+      sendingMessage,
+      streamingSessionId,
+      streamingPersona,
+      streamingDisplay,
+      activeStreamFailure,
+      activeRecovery,
+    ],
+  );
+  const lifecycleCopy = useMemo(
+    () => getPersonaPhaseCopy(visibleLifecycle.persona, visibleLifecycle.phase),
+    [visibleLifecycle.persona, visibleLifecycle.phase],
+  );
 
   useEffect(() => {
     const sessionChanged = sessionId !== lastSessionIdRef.current;
@@ -547,10 +607,23 @@ export const ChatSession = ({ onScrollYChange }: ChatSessionProps) => {
   };
 
   const starterCards = STARTER_CARDS[selectedPersona] || STARTER_CARDS.default;
-  const streamingDisplay = useMemo(
-    () => truncateIncompleteMathBlocks(stripThinkingContent(streamingMessage)),
-    [streamingMessage],
-  );
+  const welcomePersonaExplicit = isExplicitPersona(selectedPersona);
+  const isWelcomeAngryPreview =
+    selectedPersona === "arona" && visibleLifecycle.phase === "angry" && visibleMessages.length === 0;
+  const welcomeVisualMode = isWelcomeAngryPreview
+    ? "angry"
+    : welcomePersonaExplicit && !welcomeGreetingDone
+      ? "greeting"
+      : "idle";
+  const showPostRequestFeedback =
+    !hasStreamingAssistant &&
+    !activeStreamFailure &&
+    !activeRecovery &&
+    !isWelcomeAngryPreview &&
+    (visibleLifecycle.phase === "success" ||
+      visibleLifecycle.phase === "angry" ||
+      visibleLifecycle.phase === "cancelled" ||
+      visibleLifecycle.phase === "error");
 
   return (
     <div className="arona-chat-area">
@@ -558,21 +631,69 @@ export const ChatSession = ({ onScrollYChange }: ChatSessionProps) => {
         <div className="arona-chatlog__inner">
           {visibleMessages.length === 0 && !loadingMessages && !hasStreamingAssistant ? (
             <div className="arona-welcome">
-              <div className="arona-welcome__hero">
-                <PersonaAvatar persona={selectedPersona === "default" ? "arona" : selectedPersona} size="lg" />
-                <div>
-                  <p className="ba-eyebrow">
-                    SHITTIM CHEST · {selectedPersona === "plana" ? "PLANA" : "ARONA"} READY
-                  </p>
+              <div
+                className="arona-welcome__hero"
+                data-welcome-persona={selectedPersona}
+                data-lifecycle-phase={isWelcomeAngryPreview ? "angry" : "idle"}
+              >
+                {welcomePersonaExplicit ? (
+                  <PersonaSpritePlayer
+                    persona={selectedPersona}
+                    mode={welcomeVisualMode}
+                    size="hero"
+                    playKey={isWelcomeAngryPreview ? visibleLifecycle.seq : welcomePlayKey}
+                    onClipComplete={() => {
+                      if (!isWelcomeAngryPreview) setWelcomeGreetingDone(true);
+                    }}
+                    label={
+                      isWelcomeAngryPreview
+                        ? "阿罗娜气鼓鼓表情预览"
+                        : selectedPersona === "plana"
+                          ? "普拉娜待机动作"
+                          : "阿罗娜待机动作"
+                    }
+                  />
+                ) : (
+                  <PersonaAvatar persona="default" size="lg" />
+                )}
+                <div className="arona-welcome__body">
+                  <div className="arona-welcome__eyebrow-row">
+                    <p className="ba-eyebrow">
+                      SHITTIM CHEST ·{" "}
+                      {selectedPersona === "plana"
+                        ? "PLANA READY"
+                        : selectedPersona === "arona"
+                          ? "ARONA READY"
+                          : "SCHALE TERMINAL"}
+                    </p>
+                    {selectedPersona === "arona" ? (
+                      <button
+                        type="button"
+                        className="ba-button ba-button--ghost ba-button--sm arona-angry-preview-btn"
+                        data-action="preview-arona-angry"
+                        disabled={sendingMessage || isWelcomeAngryPreview}
+                        onClick={previewAronaAngry}
+                        title="主动预览阿罗娜罕用生气表情（单次播放约 1.86 秒后恢复待机）"
+                      >
+                        {isWelcomeAngryPreview ? "气鼓鼓中…" : "表情预览：气鼓鼓"}
+                      </button>
+                    ) : null}
+                  </div>
                   <h2 className="ba-heading arona-welcome__title">
-                    {selectedPersona === "plana"
-                      ? `老师，普拉娜已就绪。`
-                      : `欢迎回来，${profile?.username?.trim() || "老师"}！`}
+                    {isWelcomeAngryPreview
+                      ? "哼，阿罗娜气鼓鼓的！"
+                      : selectedPersona === "plana"
+                        ? "老师，普拉娜已就绪。"
+                        : `欢迎回来，${profile?.username?.trim() || "老师"}！`}
                   </h2>
                   <p className="arona-welcome__sub">
-                    {selectedPersona === "plana"
-                      ? "需要处理技术排查、方案权衡还是日常事务？随时告诉我。"
-                      : "阿罗娜在什亭之匣随时待命！直接输入问题，或点选下方快捷任务开始。"}
+                    {isWelcomeAngryPreview
+                      ? "罕用角色情绪表现，约 1.86 秒单次播放后自动恢复正常待机。"
+                      : selectedPersona === "plana"
+                        ? "需要处理技术排查、方案权衡还是日常事务？随时告诉我。"
+                        : selectedPersona === "arona"
+                          ? "阿罗娜在什亭之匣随时待命！直接输入问题，或点选下方快捷任务开始。"
+                          : "什亭之匣终端已就绪，遵循当前默认人设配置；可在顶栏随时切换阿罗娜或普拉娜。"}
                   </p>
                 </div>
               </div>
@@ -644,12 +765,27 @@ export const ChatSession = ({ onScrollYChange }: ChatSessionProps) => {
           })}
 
           {activeStreamFailure ? (
-            <div className="arona-msg-row is-assistant">
-              <PersonaAvatar persona={streamingPersona} />
+            <div className="arona-msg-row is-assistant" data-persona-stage={visibleLifecycle.persona} data-lifecycle-phase="error">
+              <PersonaAvatar persona={visibleLifecycle.persona} />
               <div className="arona-msg is-assistant is-error">
                 <div className="arona-msg__head">
-                  <span className="arona-msg__author">{personaName(streamingPersona)}</span>
+                  <span className="arona-msg__author">{personaName(visibleLifecycle.persona)}</span>
                   <span className="ba-error">回复中断（未保存）</span>
+                </div>
+                <div className="arona-presence-stage is-phase-error" role="status" aria-live="polite">
+                  {isExplicitPersona(visibleLifecycle.persona) ? (
+                    <PersonaSpritePlayer
+                      persona={visibleLifecycle.persona}
+                      mode="error"
+                      size="stage"
+                      playKey={visibleLifecycle.seq}
+                      label={lifecycleCopy.ariaLabel}
+                    />
+                  ) : null}
+                  <div className="arona-presence-stage__copy">
+                    <strong>{lifecycleCopy.title}</strong>
+                    <span>{lifecycleCopy.subtitle}</span>
+                  </div>
                 </div>
                 <div className="arona-markdown">
                   <LazyMarkdown content={normalizeMessageMarkdown(streamFailureBody)} />
@@ -664,6 +800,32 @@ export const ChatSession = ({ onScrollYChange }: ChatSessionProps) => {
                     <span>重试</span>
                   </button>
                 </div>
+              </div>
+            </div>
+          ) : null}
+
+          {showPostRequestFeedback ? (
+            <div
+              className={`arona-persona-feedback is-phase-${visibleLifecycle.phase}`}
+              role="status"
+              aria-live="polite"
+              data-persona-stage={visibleLifecycle.persona}
+              data-lifecycle-phase={visibleLifecycle.phase}
+            >
+              {isExplicitPersona(visibleLifecycle.persona) ? (
+                <PersonaSpritePlayer
+                  persona={visibleLifecycle.persona}
+                  mode={visibleLifecycle.phase}
+                  size={visibleLifecycle.phase === "error" || visibleLifecycle.phase === "angry" ? "stage" : "compact"}
+                  playKey={visibleLifecycle.seq}
+                  label={lifecycleCopy.ariaLabel}
+                />
+              ) : (
+                <PersonaAvatar persona="default" size="sm" />
+              )}
+              <div className="arona-persona-feedback__copy">
+                <strong>{lifecycleCopy.title}</strong>
+                <span>{visibleLifecycle.detail || lifecycleCopy.subtitle}</span>
               </div>
             </div>
           ) : null}
@@ -709,22 +871,70 @@ export const ChatSession = ({ onScrollYChange }: ChatSessionProps) => {
           ) : null}
 
           {hasStreamingAssistant && !activeStreamFailure ? (
-            <div className="arona-msg-row is-assistant">
-              <PersonaAvatar persona={streamingPersona ?? selectedPersona} />
-              <div className={`arona-msg is-assistant${bubbleStyle === "none" ? " is-clean" : " is-bordered"}`}>
-                <div className="arona-msg__head">
-                  <span className="arona-msg__author">{personaName(streamingPersona ?? selectedPersona)}</span>
-                  <span className="arona-streaming-badge">
-                    <span className="ba-spinner" aria-hidden="true" />
-                    <span>正在生成回复…</span>
-                  </span>
+            <div
+              className="arona-msg-row is-assistant is-live"
+              data-persona-stage={visibleLifecycle.persona}
+              data-lifecycle-phase={visibleLifecycle.phase}
+            >
+              <PersonaAvatar persona={visibleLifecycle.persona} />
+              <div className={`arona-msg is-assistant is-live${bubbleStyle === "none" ? " is-clean" : " is-bordered"}`}>
+                <div className="arona-msg__head arona-msg__head--live">
+                  <div className="arona-msg__head-main">
+                    <span className="arona-msg__author">{personaName(visibleLifecycle.persona)}</span>
+                    {streamingDisplay ? (
+                      <span className={`arona-streaming-badge is-phase-${visibleLifecycle.phase}`}>
+                        <span>{lifecycleCopy.title}</span>
+                      </span>
+                    ) : null}
+                  </div>
+
+                  {streamingDisplay ? (
+                    <div className="arona-live-companion is-responding" aria-live="polite">
+                      {isExplicitPersona(visibleLifecycle.persona) ? (
+                        <PersonaSpritePlayer
+                          persona={visibleLifecycle.persona}
+                          mode="responding"
+                          size="compact"
+                          playKey={visibleLifecycle.seq}
+                          label={lifecycleCopy.ariaLabel}
+                        />
+                      ) : (
+                        <span className="ba-spinner" aria-hidden="true" />
+                      )}
+                    </div>
+                  ) : null}
                 </div>
 
                 {streamingDisplay ? (
                   <div className="arona-markdown is-streaming">
                     <LazyMarkdown content={normalizeMessageMarkdown(`${streamingDisplay} ▌`)} />
                   </div>
-                ) : null}
+                ) : (
+                  <div className={`arona-presence-stage is-phase-${visibleLifecycle.phase}`} role="status" aria-live="polite">
+                    {isExplicitPersona(visibleLifecycle.persona) ? (
+                      <PersonaSpritePlayer
+                        persona={visibleLifecycle.persona}
+                        mode={visibleLifecycle.phase}
+                        size="stage"
+                        playKey={visibleLifecycle.seq}
+                        label={lifecycleCopy.ariaLabel}
+                      />
+                    ) : (
+                      <span className="arona-presence-spinner">
+                        <span className="ba-spinner" aria-hidden="true" />
+                      </span>
+                    )}
+                    <div className="arona-presence-stage__copy">
+                      <strong>{lifecycleCopy.title}</strong>
+                      <span>{lifecycleCopy.subtitle}</span>
+                      <span className="arona-calm-dots" aria-hidden="true">
+                        <i />
+                        <i />
+                        <i />
+                      </span>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           ) : null}

@@ -18,12 +18,13 @@
   - 内置本地多协议大模型引擎，开箱即用，告别任何登录墙与云端部署步骤。
   - 同时提供标准 Windows 安装程序（`Arona-Chat-*-win-x64-setup.exe`）与免安装单文件便携版（`Arona-Chat-*-win-x64-portable.exe`）。
   - 所有本地数据集中存放于 `%APPDATA%\Arona Chat\`，可在设置中一键打开目录备份。
-- **💙 高贴合度阿罗娜 & 普拉娜双人设系统**
-  - 顶栏随时切换 **默认 / 阿罗娜 / 普拉娜**，仅作用于后续回复，不篡改历史对话人设标签。
-  - 深度打磨双角色系统提示词：保留阿罗娜的蓝天教室活力反差与草莓牛奶日常感、普拉娜的沉稳精确与克制冷幽默，自然中/日/英三语表达，同时保持严格的代码排错、数学 LaTeX 排版与事实核对边界。
+- **💙 高贴合度阿罗娜 & 普拉娜双人设 + 动态请求生命周期神态**
+  - 顶栏随时切换 **默认 / 阿罗娜 / 普拉娜**，仅作用于后续回复，不篡改历史或旧消息人设标签（默认与旧消息保持中性标识）。
+  - 接入独立原创同人双人设动态图集与头图，严格由真实请求生命周期驱动（待机 → 等待/思考 → 回复 → 完成短动作 → 待机，取消与异常独立反馈；另含阿罗娜罕用可见角色扮演/主动预览生气动作），完整支持减弱动态与静态退化。
+  - 全面屏蔽闭源与开源模型的内部思考过程展示（同时保护 Markdown 行内代码与 `~~~` / ```` ``` ```` 围栏内的字面 `<think>` 示例），Token 用量统一收纳至 **设置 → 用量统计**。
 - **🔑 15 家主流大模型一键预设 & 全协议兼容**
   - 内置 **一键填入预设 + 连通性测速 + 在线拉取模型列表**：
-    - **云端主流 API**：OpenRouter、OpenAI（Chat Completions & Responses API）、Anthropic Claude（原生 `x-api-key` + Extended Thinking）、Google Gemini（原生 `x-goog-api-key` + `thought` 思考流）、DeepSeek（完整解析 R1 `reasoning_content`）、通义千问（DashScope）、智谱 GLM、Moonshot（Kimi）、火山方舟（豆包）、硅基流动（SiliconFlow）、xAI（Grok）、Groq、Azure OpenAI，以及任意兼容中转站。
+    - **云端主流 API**：OpenRouter、OpenAI（Chat Completions & Responses API）、Anthropic Claude（原生 `x-api-key`）、Google Gemini（原生 `x-goog-api-key`）、DeepSeek（V3 / R1）、通义千问（DashScope）、智谱 GLM、Moonshot（Kimi）、火山方舟（豆包）、硅基流动（SiliconFlow）、xAI（Grok）、Groq、Azure OpenAI，以及任意兼容中转站。
     - **本机离线模型**：支持桌面直连免密 **Ollama**（`127.0.0.1:11434/v1`）与 **LM Studio**（`127.0.0.1:1234/v1`）。
   - 自动补全 `/v1` 根地址路径、自动清理误粘贴的 `Bearer ` 前缀、自动隔离跨厂商不兼容字段，彻底避免 400 报错。
 - **🎨 严格遵循 BA Style Next v4.7 的桌面界面**
@@ -120,5 +121,5 @@ arona-chat-open/
 
 - 本项目采用 **GNU Affero General Public License v3** 许可协议，详见 [LICENSE](LICENSE)。
 - 基于 [zhaozhuoran/arona-chat-open](https://github.com/zhaozhuoran/arona-chat-open) 独立开发与桌面化重构。
-- 资源版权声明见 [docs/RESOURCE_COPYRIGHT.md](docs/RESOURCE_COPYRIGHT.md)。
+- 资源与同人动画版权声明见 [docs/RESOURCE_COPYRIGHT.md](docs/RESOURCE_COPYRIGHT.md)（阿罗娜与普拉娜双套角色动画均为原创同人绘制，并非官方原图，角色与相关知识产权归原权利方所有）。
 - 本项目为粉丝向作品，与《蔚蓝档案》（Blue Archive）、NEXON、Nexon Games 或 Yostar 无任何官方关联。

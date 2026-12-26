@@ -1,0 +1,245 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import crypto from "node:crypto";
+import {
+  ARONA_ANGRY_OVERLAY,
+  ARONA_SPRITE_MANIFEST,
+  PERSONA_VISUAL_ASSETS,
+  PLANA_SPRITE_MANIFEST,
+  getPersonaVisualAsset,
+  resolvePersonaSpritePlayback,
+  resolvePlaybackFrameRect,
+  type PersonaVisualMode,
+} from "../../frontend/src/utils/personaAssets";
+import {
+  advanceSubmittingToThinking,
+  advanceToResponding,
+  createLifecycleEntry,
+  getPersonaPhaseCopy,
+  isolateLifecycleOnPersonaSwitch,
+  isolateLifecycleOnSessionSwitch,
+  resolveCompletionLifecyclePhase,
+  resolveVisibleSessionLifecycle,
+  settleTransientLifecycle,
+  shouldTriggerAronaAngryFromVisibleReply,
+} from "../../frontend/src/utils/personaLifecycle";
+
+function sha256File(filePath: string): { sha256: string; buf: Buffer } {
+  const buf = fs.readFileSync(filePath);
+  const sha256 = crypto.createHash("sha256").update(buf).digest("hex");
+  return { sha256, buf };
+}
+
+test("Arona base atlas, Arona angry strip, and Plana atlas/avatar/manifest all match verified SHA-256 and PNG dimensions", () => {
+  const personasDir = path.join(process.cwd(), "frontend", "public", "ba-next", "personas");
+
+  // 1. Arona base atlas (untouched)
+  const aronaPng = sha256File(path.join(personasDir, "arona", "arona-spritesheet.png"));
+  assert.equal(aronaPng.sha256, ARONA_SPRITE_MANIFEST.sourceSha256);
+  assert.equal(aronaPng.buf.readUInt32BE(16), 192 * 8);
+  assert.equal(aronaPng.buf.readUInt32BE(20), 208 * 11);
+
+  // 2. Arona independent rare angry strip (6x1, 1152x208, 1860ms one-shot)
+  const angryPng = sha256File(path.join(personasDir, "arona", "arona-angry-strip.png"));
+  assert.equal(angryPng.sha256, ARONA_ANGRY_OVERLAY.sourceSha256);
+  assert.equal(angryPng.buf.readUInt32BE(16), 192 * 6);
+  assert.equal(angryPng.buf.readUInt32BE(20), 208);
+
+  const angryManifest = JSON.parse(
+    fs.readFileSync(path.join(personasDir, "arona", "arona-angry-manifest.json"), "utf8"),
+  );
+  assert.equal(angryManifest.sha256, ARONA_ANGRY_OVERLAY.sourceSha256);
+  assert.equal(angryManifest.states.angry.loop, false);
+  const angryDurationMs = angryManifest.states.angry.frames.reduce((s: number, f: any) => s + f.durationMs, 0);
+  assert.equal(angryDurationMs, 1860);
+
+  // 3. Plana independent atlas (1536x2288, 8x11, 192x208), transparent avatar (256x256), and manifest
+  const planaAtlas = sha256File(path.join(personasDir, "plana", "plana-atlas.png"));
+  assert.equal(planaAtlas.sha256, "873d097b73c1f3f53d961ffa9e1facf95f9036aeb53affad120c80c1c39c8cbb");
+  assert.equal(planaAtlas.buf.readUInt32BE(16), 192 * 8);
+  assert.equal(planaAtlas.buf.readUInt32BE(20), 208 * 11);
+
+  const planaAvatar = sha256File(path.join(personasDir, "plana", "plana-avatar.png"));
+  assert.equal(planaAvatar.sha256, "72c2c0279d2278b8d284841ba3295c78064d994b4c815ed0d3f1b918e0f4d101");
+  assert.equal(planaAvatar.buf.readUInt32BE(16), 256);
+  assert.equal(planaAvatar.buf.readUInt32BE(20), 256);
+
+  const planaManifestFile = sha256File(path.join(personasDir, "plana", "plana-manifest.json"));
+  assert.equal(planaManifestFile.sha256, "1cc0990b88ba8326a6d8f7d98791c3633cd3ae99bfbd38b57e33934a7311eff2");
+  const diskPlana = JSON.parse(planaManifestFile.buf.toString("utf8"));
+  assert.deepEqual(
+    diskPlana.states.idle.frames,
+    PLANA_SPRITE_MANIFEST.states.idle.frames,
+  );
+  assert.deepEqual(
+    diskPlana.states.success.frames,
+    PLANA_SPRITE_MANIFEST.states.success.frames,
+  );
+});
+
+test("Arona and Plana use completely independent assets and default stays strictly neutral", () => {
+  assert.equal(getPersonaVisualAsset("default"), null);
+  assert.equal(getPersonaVisualAsset(null), null);
+  assert.equal(getPersonaVisualAsset(undefined), null);
+
+  const arona = PERSONA_VISUAL_ASSETS.arona;
+  const plana = PERSONA_VISUAL_ASSETS.plana;
+  assert.ok(arona.spriteSheetUrl?.includes("/personas/arona/arona-spritesheet.png"));
+  assert.ok(plana.spriteSheetUrl?.includes("/personas/plana/plana-atlas.png"));
+  assert.ok(plana.portraitUrl?.includes("/personas/plana/plana-avatar.png"));
+  assert.notEqual(plana.spriteSheetUrl, arona.spriteSheetUrl);
+  assert.notEqual(plana.portraitUrl, arona.portraitUrl);
+});
+
+test("Plana playback uses exact per-frame durationMs and NEVER samples blank rows 9-10", () => {
+  const plana = PERSONA_VISUAL_ASSETS.plana;
+  const allModes: PersonaVisualMode[] = [
+    "idle",
+    "greeting",
+    "submitting",
+    "thinking",
+    "responding",
+    "success",
+    "cancelled",
+    "error",
+    "angry",
+  ];
+
+  for (const mode of allModes) {
+    const pb = resolvePersonaSpritePlayback(plana, mode)!;
+    assert.ok(pb, `Plana playback should resolve for ${mode}`);
+    assert.equal(pb.sheetUrl, "/ba-next/personas/plana/plana-atlas.png");
+    for (const frame of pb.frames) {
+      assert.ok(frame.rowIndex >= 0 && frame.rowIndex <= 8, `Plana ${mode} sampled blank row ${frame.rowIndex}`);
+      assert.ok(frame.columnIndex >= 0 && frame.columnIndex < 8);
+    }
+    assert.ok(pb.reducedMotionFrame >= 0 && pb.reducedMotionFrame < pb.frames.length);
+  }
+
+  assert.equal(resolvePersonaSpritePlayback(plana, "greeting")!.clipName, "wave");
+  assert.equal(resolvePersonaSpritePlayback(plana, "responding")!.clipName, "responding");
+  assert.equal(resolvePersonaSpritePlayback(plana, "responding")!.frames[0].rowIndex, 2);
+  assert.equal(resolvePersonaSpritePlayback(plana, "thinking")!.frames[0].rowIndex, 7);
+  assert.equal(resolvePersonaSpritePlayback(plana, "success")!.totalDurationMs, 1200);
+  assert.equal(resolvePersonaSpritePlayback(plana, "error")!.clipName, "concern");
+  assert.equal(resolvePersonaSpritePlayback(plana, "error")!.frames[0].rowIndex, 5);
+  // Plana never triggers Arona's angry strip
+  assert.equal(resolvePersonaSpritePlayback(plana, "angry")!.clipName, "idle");
+});
+
+test("Arona playback maps lifecycle clips cleanly and routes angry to independent 6-frame strip", () => {
+  const arona = PERSONA_VISUAL_ASSETS.arona;
+  const angryPb = resolvePersonaSpritePlayback(arona, "angry")!;
+  assert.equal(angryPb.clipName, "angry");
+  assert.equal(angryPb.sheetUrl, "/ba-next/personas/arona/arona-angry-strip.png");
+  assert.equal(angryPb.frames.length, 6);
+  assert.equal(angryPb.loop, false);
+  assert.equal(angryPb.totalDurationMs, 1860);
+  assert.equal(angryPb.reducedMotionFrame, 2);
+  assert.deepEqual(resolvePlaybackFrameRect(angryPb, 2), {
+    row: 0,
+    column: 2,
+    sx: 384,
+    sy: 0,
+    sw: 192,
+    sh: 208,
+  });
+
+  // Base Arona atlas stays intact for standard lifecycle states
+  const thinkingPb = resolvePersonaSpritePlayback(arona, "thinking")!;
+  assert.equal(thinkingPb.sheetUrl, "/ba-next/personas/arona/arona-spritesheet.png");
+  assert.deepEqual(resolvePlaybackFrameRect(thinkingPb, 3), {
+    row: 7,
+    column: 3,
+    sx: 576,
+    sy: 1456,
+    sw: 192,
+    sh: 208,
+  });
+  assert.equal(resolvePersonaSpritePlayback(arona, "success")!.loop, false);
+  assert.equal(resolvePersonaSpritePlayback(arona, "error")!.loop, false);
+  assert.equal(resolvePersonaSpritePlayback(arona, "cancelled")!.loop, false);
+});
+
+test("Arona rare angry trigger is ultra-strict: only explicit visible roleplay marker, never thinking/errors/corrections/Plana", () => {
+  // Valid explicit visible roleplay triggers for Arona
+  assert.equal(shouldTriggerAronaAngryFromVisibleReply("arona", "（气鼓鼓）老师怎么又把草莓牛奶喝光啦！"), true);
+  assert.equal(shouldTriggerAronaAngryFromVisibleReply("arona", "哼，才没有偷懒呢！(鼓起腮帮子)"), true);
+  assert.equal(shouldTriggerAronaAngryFromVisibleReply("arona", "Sensei, that's unfair! (pouting)"), true);
+  assert.equal(resolveCompletionLifecyclePhase("arona", "（气鼓鼓）老师不要欺负阿罗娜嘛！"), "angry");
+
+  // MUST NOT trigger for Plana or Default
+  assert.equal(shouldTriggerAronaAngryFromVisibleReply("plana", "（气鼓鼓）测试"), false);
+  assert.equal(shouldTriggerAronaAngryFromVisibleReply("default", "（气鼓鼓）测试"), false);
+  assert.equal(resolveCompletionLifecyclePhase("plana", "（气鼓鼓）测试"), "success");
+
+  // MUST NOT trigger from hidden thinking text!
+  assert.equal(
+    shouldTriggerAronaAngryFromVisibleReply("arona", "<think>（气鼓鼓）内部思考标记绝对不可触发</think>\n\n好的老师，阿罗娜明白了！"),
+    false,
+  );
+
+  // MUST NOT trigger from literal code examples in Markdown
+  assert.equal(
+    shouldTriggerAronaAngryFromVisibleReply("arona", "文档里用 `（气鼓鼓）` 表示示例：\n~~~\n（气鼓鼓）\n~~~"),
+    false,
+  );
+
+  // MUST NOT trigger on teacher corrections, apologies, ordinary emotions, errors, or cancellations
+  assert.equal(
+    shouldTriggerAronaAngryFromVisibleReply("arona", "对不起老师，这里确实是阿罗娜算错了，马上为您修正！"),
+    false,
+  );
+  assert.equal(
+    shouldTriggerAronaAngryFromVisibleReply("arona", "虽然有点小失落，但阿罗娜会继续努力的！"),
+    false,
+  );
+  assert.equal(resolveCompletionLifecyclePhase("arona", "好的老师，已经帮您排查完 Bug 啦！"), "success");
+});
+
+test("request lifecycle transitions and session/persona isolation work across all states including one-shot angry", () => {
+  let entry = createLifecycleEntry(null, "sess-a", "arona", "submitting", null, 1000);
+  const submitSeq = entry.seq;
+  assert.equal(advanceSubmittingToThinking(entry, submitSeq + 99, 1900), entry);
+
+  entry = advanceSubmittingToThinking(entry, submitSeq, 1900)!;
+  assert.equal(entry.phase, "thinking");
+
+  entry = advanceToResponding(entry, "sess-a", "arona", 2400);
+  assert.equal(entry.phase, "responding");
+
+  const successEntry = createLifecycleEntry(entry, "sess-a", "arona", "success", null, 3200);
+  assert.equal(settleTransientLifecycle(successEntry, successEntry.seq), null);
+
+  const angryEntry = createLifecycleEntry(entry, "sess-a", "arona", "angry", null, 3300);
+  assert.equal(settleTransientLifecycle(angryEntry, angryEntry.seq), null);
+  assert.equal(isolateLifecycleOnSessionSwitch(angryEntry, "sess-b"), null);
+  assert.equal(isolateLifecycleOnPersonaSwitch(angryEntry, "plana"), null);
+
+  const cancelledEntry = createLifecycleEntry(entry, "sess-a", "plana", "cancelled", null, 3400);
+  assert.equal(settleTransientLifecycle(cancelledEntry, cancelledEntry.seq), null);
+
+  const errorEntry = createLifecycleEntry(entry, "sess-a", "arona", "error", "HTTP 500", 3500);
+  assert.equal(settleTransientLifecycle(errorEntry, errorEntry.seq), errorEntry);
+
+  // Session isolation while another session streams
+  const aronaThinking = createLifecycleEntry(null, "sess-a", "arona", "thinking");
+  const viewB = resolveVisibleSessionLifecycle({
+    entry: aronaThinking,
+    currentSessionId: "sess-b",
+    selectedPersona: "plana",
+    sendingMessage: true,
+    streamingSessionId: "sess-a",
+    streamingPersona: "arona",
+    visibleStreamingText: "",
+    hasActiveFailure: false,
+    hasActiveRecovery: false,
+  });
+  assert.equal(viewB.phase, "idle");
+  assert.equal(viewB.persona, "plana");
+
+  const defCopy = getPersonaPhaseCopy("default", "thinking");
+  assert.doesNotMatch(defCopy.title + defCopy.subtitle, /阿罗娜|普拉娜/);
+});

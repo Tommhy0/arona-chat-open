@@ -41,7 +41,13 @@ function createMockUpstream() {
             `data: ${JSON.stringify({ choices: [{ delta: { content: "ink>开源模型隐藏思考过程</th" } }] })}\n\n`,
           );
           res.write(
-            `data: ${JSON.stringify({ choices: [{ delta: { content: "ink>\n\n老师，开源模型已就绪！" } }] })}\n\n`,
+            `data: ${JSON.stringify({ choices: [{ delta: { content: "ink>\n\n老师，写法是 `<th" } }] })}\n\n`,
+          );
+          res.write(
+            `data: ${JSON.stringify({ choices: [{ delta: { content: "ink>正文</think>` 与：\n~~" } }] })}\n\n`,
+          );
+          res.write(
+            `data: ${JSON.stringify({ choices: [{ delta: { content: "~xml\n<think>围栏正文</think>\n~~~\n开源模型已就绪！" } }] })}\n\n`,
           );
           res.write(
             `data: ${JSON.stringify({
@@ -325,8 +331,9 @@ test("desktop local server supports auth, provider test, file upload, OpenAI/Ant
       )
     ).text();
     assert.doesNotMatch(ossSse, /开源模型隐藏思考过程/);
-    assert.doesNotMatch(ossSse, /<think>/);
-    assert.match(ossSse, /老师，开源模型已就绪/);
+    assert.match(ossSse, /开源模型已就绪/);
+    assert.match(ossSse, /`<think>正文<\/think>`/);
+    assert.match(ossSse, /<think>围栏正文<\/think>/);
 
     // 7. Restart desktop server on same dataDir and verify full persistence + zero reasoning_summary
     await desktop.close();
@@ -340,7 +347,10 @@ test("desktop local server supports auth, provider test, file upload, OpenAI/Ant
 
     const ossMsgsRes = await fetch(`${desktop.url}/api/sessions/sess-oss/messages`, { headers: authHeaders });
     const ossMsgsJson = (await ossMsgsRes.json()) as any;
-    assert.equal(ossMsgsJson.messages[1].content, "老师，开源模型已就绪！");
+    assert.equal(
+      ossMsgsJson.messages[1].content,
+      "老师，写法是 `<think>正文</think>` 与：\n~~~xml\n<think>围栏正文</think>\n~~~\n开源模型已就绪！",
+    );
     assert.equal(ossMsgsJson.messages[1].reasoning_summary, null);
 
     const usageRes = await fetch(`${desktop.url}/api/stats/usage`, { headers: authHeaders });

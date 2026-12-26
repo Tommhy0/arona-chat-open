@@ -1,0 +1,130 @@
+{
+  "schemaVersion": 1,
+  "character": "arona",
+  "spritesheetPath": "arona-angry-strip.png",
+  "spritesheetLayout": {
+    "columns": 6,
+    "rows": 1,
+    "cellWidth": 192,
+    "cellHeight": 208
+  },
+  "states": {
+    "angry": {
+      "loop": false,
+      "frames": [
+        {
+          "rowIndex": 0,
+          "columnIndex": 0,
+          "durationMs": 240
+        },
+        {
+          "rowIndex": 0,
+          "columnIndex": 1,
+          "durationMs": 240
+        },
+        {
+          "rowIndex": 0,
+          "columnIndex": 2,
+          "durationMs": 360
+        },
+        {
+          "rowIndex": 0,
+          "columnIndex": 3,
+          "durationMs": 400
+        },
+        {
+          "rowIndex": 0,
+          "columnIndex": 4,
+          "durationMs": 300
+        },
+        {
+          "rowIndex": 0,
+          "columnIndex": 5,
+          "durationMs": 320
+        }
+      ]
+    }
+  },
+  "trigger": "Explicit rare visible roleplay emotion / user preview only; never ordinary errors, cancellation, latency, or hidden reasoning. One-shot then return to lifecycle state.",
+  "sha256": "d519c557e48ba8b190008839a510274772811f193f63628c0abd51a7107ab47f",
+  "qa": [
+    {
+      "frame": 1,
+      "body": [
+        86,
+        186
+      ],
+      "halo": [
+        35,
+        12
+      ],
+      "gap": 11.66,
+      "bounds": [
+        53,
+        1,
+        139,
+        202
+      ]
+    },
+    {
+      "frame": 2,
+      "body": [
+        83,
+        179
+      ],
+      "halo": [
+        51,
+        22
+      ],
+      "gap": 7.28,
+      "bounds": [
+        54,
+        1,
+        137,
+        202
+      ]
+    },
+    {
+      "frame": 3,
+      "body": [
+        84,
+        179
+      ],
+      "halo": [
+        51,
+        21
+      ],
+      "gap": 8.0,
+      "bounds": [
+        54,
+        1,
+        138,
+        202
+      ]
+    },
+    {
+      "frame": 4,
+      "body": [
+        87,
+        186
+      ],
+      "halo": [
+        35,
+        12
+      ],
+      "gap": 11.18,
+      "bounds": [
+        52,
+        1,
+        139,
+        202
+      ]
+    }
+  ],
+  "reference": {
+    "officialCharacter": "https://bluearchive.jp/preregistration",
+    "publishedCharacterSheet": "https://natalie.mu/comic/gallery/news/568284/2107000",
+    "angerHaloReference": "https://kivo.wiki/data/character/321",
+    "referenceNote": "Character design official; angry expression reference is a game-style icon mirrored by an independent wiki; original fan animation."
+  }
+}

@@ -43,6 +43,7 @@ import type { AdminUser } from "../store/useStore";
 import { ACCOUNT_OR_PROFILE_URL, BUILD_HASH, BUILD_TIME, DESKTOP_DATA_DIR, IS_DESKTOP_APP, openDesktopDataDir } from "../config";
 import { PROVIDER_PRESETS, PROVIDER_PROTOCOL_OPTIONS, type ProviderPreset } from "../constants/providerPresets";
 import { BaConfirmDialog, BaDialog } from "./BaDialog";
+import { SenseiAvatar } from "./PersonaAvatar";
 
 type SettingsTab = "profile" | "appearance" | "model" | "providers" | "users" | "usage" | "advanced";
 
@@ -629,8 +630,8 @@ export const SettingsPanel = ({
                   <section className="ba-option-group">
                     <h3 className="ba-option-title">老师资料</h3>
                     <div className="arona-profile-row">
-                      <img
-                        src={profile?.avatar_url || "/ba/arona-logo.jpg"}
+                      <SenseiAvatar
+                        avatarUrl={profile?.avatar_url}
                         alt="用户头像"
                         className="arona-profile-avatar"
                       />

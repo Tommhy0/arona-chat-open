@@ -7,6 +7,7 @@ import type { ChatPersona } from "@arona-chat/shared";
 import { BootLoader } from "./components/BootLoader";
 import { BaDialog } from "./components/BaDialog";
 import { BaHeader, BaHelpDialog, BaTransitionCurtain, BaUpstreamClickBridge } from "./components/NextShell";
+import { SenseiAvatar } from "./components/PersonaAvatar";
 import { ToastStack } from "./components/ToastStack";
 import { SESSION_TITLE_MAX_LENGTH } from "./constants/session";
 import { useStore } from "./store/useStore";
@@ -708,7 +709,7 @@ function App() {
         >
           <header className="arona-sidebar__head">
             <div className="arona-sidebar__profile">
-              <img src={profile?.avatar_url || "/ba/arona-logo.jpg"} alt="老师头像" />
+              <SenseiAvatar avatarUrl={profile?.avatar_url} alt="老师头像" className="arona-sidebar__avatar" />
               <div>
                 <strong>{profile?.username || "老师"}</strong>
                 <span>SCHALE 终端</span>

@@ -35,8 +35,22 @@ import {
   PREVIEW_STREAM_CHUNK_DELAY_MS,
   previewSessionMessages,
 } from "../useStore";
-import type { ChatPersona } from "@arona-chat/shared";
+import { stripThinkingContent, type ChatPersona } from "@arona-chat/shared";
 import { readPersona, savePersona, previewPersonaReply } from "../../utils/persona";
+import {
+  advanceSubmittingToThinking,
+  advanceToResponding,
+  ANGRY_SETTLE_DELAY_MS,
+  CANCELLED_SETTLE_DELAY_MS,
+  createLifecycleEntry,
+  isolateLifecycleOnPersonaSwitch,
+  isolateLifecycleOnSessionSwitch,
+  resolveCompletionLifecyclePhase,
+  settleTransientLifecycle,
+  SUBMIT_TO_THINKING_DELAY_MS,
+  SUCCESS_SETTLE_DELAY_MS,
+  type PersonaLifecycleEntry,
+} from "../../utils/personaLifecycle";
 import { SESSION_TITLE_MAX_LENGTH } from "../../constants/session";
 
 export interface ChatSliceState {
@@ -48,7 +62,9 @@ export interface ChatSliceState {
   loadingMessages: boolean;
   sendingMessage: boolean;
   selectedPersona: ChatPersona;
+  streamingSessionId: string | null;
   streamingPersona: ChatPersona | null;
+  personaLifecycle: PersonaLifecycleEntry | null;
   streamingMessage: string;
   streamingReasoning: string;
   streamingThinkingTopic: string;
@@ -58,6 +74,7 @@ export interface ChatSliceState {
 
 export interface ChatSliceActions {
   setSelectedPersona: (persona: ChatPersona) => void;
+  previewAronaAngry: () => void;
   refreshSessions: () => Promise<void>;
   loadMoreSessions: () => Promise<void>;
   selectSession: (sessionId: string) => Promise<void>;
@@ -80,8 +97,77 @@ export interface ChatSliceActions {
 export type ChatSlice = ChatSliceState & ChatSliceActions;
 
 let previewStreamCancelRequested = false;
+let lifecycleThinkingTimer: ReturnType<typeof setTimeout> | null = null;
+let lifecycleSettleTimer: ReturnType<typeof setTimeout> | null = null;
 
-export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get) => ({
+const clearLifecycleTimers = () => {
+  if (lifecycleThinkingTimer !== null) {
+    clearTimeout(lifecycleThinkingTimer);
+    lifecycleThinkingTimer = null;
+  }
+  if (lifecycleSettleTimer !== null) {
+    clearTimeout(lifecycleSettleTimer);
+    lifecycleSettleTimer = null;
+  }
+};
+
+export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get) => {
+  const beginRequestLifecycle = (sessionId: string | null, persona: ChatPersona, thinkingDelayMs = SUBMIT_TO_THINKING_DELAY_MS) => {
+    clearLifecycleTimers();
+    const entry = createLifecycleEntry(get().personaLifecycle, sessionId, persona, "submitting");
+    set({
+      streamingSessionId: sessionId,
+      streamingPersona: persona,
+      personaLifecycle: entry,
+    });
+    lifecycleThinkingTimer = setTimeout(() => {
+      lifecycleThinkingTimer = null;
+      set((state) => ({
+        personaLifecycle: advanceSubmittingToThinking(state.personaLifecycle, entry.seq),
+      }));
+    }, thinkingDelayMs);
+  };
+
+  const markRespondingIfVisible = (sessionId: string | null, persona: ChatPersona, nextContent: string) => {
+    if (!stripThinkingContent(nextContent).trim()) return;
+    if (lifecycleThinkingTimer !== null) {
+      clearTimeout(lifecycleThinkingTimer);
+      lifecycleThinkingTimer = null;
+    }
+    set((state) => ({
+      personaLifecycle: advanceToResponding(state.personaLifecycle, sessionId, persona),
+    }));
+  };
+
+  const finishRequestLifecycle = (
+    sessionId: string | null,
+    persona: ChatPersona,
+    terminalPhase: "success" | "cancelled" | "error" | "angry",
+    detail: string | null = null,
+  ) => {
+    clearLifecycleTimers();
+    const entry = createLifecycleEntry(get().personaLifecycle, sessionId, persona, terminalPhase, detail);
+    set({
+      streamingSessionId: null,
+      personaLifecycle: entry,
+    });
+    if (terminalPhase === "success" || terminalPhase === "cancelled" || terminalPhase === "angry") {
+      const delay =
+        terminalPhase === "angry"
+          ? ANGRY_SETTLE_DELAY_MS
+          : terminalPhase === "success"
+            ? SUCCESS_SETTLE_DELAY_MS
+            : CANCELLED_SETTLE_DELAY_MS;
+      lifecycleSettleTimer = setTimeout(() => {
+        lifecycleSettleTimer = null;
+        set((state) => ({
+          personaLifecycle: settleTransientLifecycle(state.personaLifecycle, entry.seq),
+        }));
+      }, delay);
+    }
+  };
+
+  return {
   sessions: [],
   sessionsHasMore: false,
   sessionsLoadingMore: false,
@@ -90,11 +176,21 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
   loadingMessages: false,
   sendingMessage: false,
   selectedPersona: readPersona(),
+  streamingSessionId: null,
   streamingPersona: null,
+  personaLifecycle: null,
   setSelectedPersona: (persona) => {
     if (get().sendingMessage) return;
+    clearLifecycleTimers();
     savePersona(persona);
-    set({ selectedPersona: persona });
+    set((state) => ({
+      selectedPersona: persona,
+      personaLifecycle: isolateLifecycleOnPersonaSwitch(state.personaLifecycle, persona),
+    }));
+  },
+  previewAronaAngry: () => {
+    if (get().sendingMessage || get().selectedPersona !== "arona") return;
+    finishRequestLifecycle(get().sessionId, "arona", "angry");
   },
   streamingMessage: "",
   streamingReasoning: "",
@@ -146,31 +242,33 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
   selectSession: async (sessionId) => {
     if (get().previewMode) {
       const messages = previewSessionMessages.get(sessionId) ?? [];
-      set({
+      set((state) => ({
         sessionId,
         messages,
-        streamingPersona: null,
+        streamingPersona: state.streamingSessionId === sessionId ? state.streamingPersona : null,
+        personaLifecycle: isolateLifecycleOnSessionSwitch(state.personaLifecycle, sessionId),
         loadingMessages: false,
-        streamingMessage: "",
+        streamingMessage: state.streamingSessionId === sessionId ? state.streamingMessage : "",
         streamingReasoning: "",
         streamingThinkingTopic: "",
         sessionUsage: ZERO_SESSION_USAGE,
         streamRecovery: null,
         streamFailure: null,
-      });
+      }));
       return;
     }
     const token = ensureToken(get().token);
     const isSameSession = get().sessionId === sessionId;
-    set({
+    set((state) => ({
       sessionId,
-      streamingPersona: isSameSession ? get().streamingPersona : null,
+      streamingPersona: isSameSession || state.streamingSessionId === sessionId ? state.streamingPersona : null,
+      personaLifecycle: isolateLifecycleOnSessionSwitch(state.personaLifecycle, sessionId),
       loadingMessages: true,
-      streamingMessage: isSameSession ? get().streamingMessage : "",
-      streamingReasoning: isSameSession ? get().streamingReasoning : "",
+      streamingMessage: isSameSession || state.streamingSessionId === sessionId ? state.streamingMessage : "",
+      streamingReasoning: "",
       streamRecovery: null,
       streamFailure: null,
-    });
+    }));
     try {
       const currentMessages = await fetchSessionMessages(token, sessionId);
       set({ messages: currentMessages });
@@ -190,7 +288,9 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
       if (inflight && inflight.job_id) {
         const currentContent = get().streamingMessage;
         const currentReasoning = get().streamingReasoning;
+        const resumePersona = get().streamingPersona ?? get().selectedPersona;
         set({ sendingMessage: true, streamFailure: null });
+        beginRequestLifecycle(sessionId, resumePersona);
         try {
           const resumeCursor = normalizeCursorSequence(inflight.cursor);
           const cursorToUse = (currentContent || currentReasoning) ? resumeCursor.cursor : "";
@@ -201,6 +301,7 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
             cursorToUse,
             get().logLevel,
             (nextContent) => {
+              markRespondingIfVisible(sessionId, resumePersona, nextContent);
               if (get().sessionId === sessionId) set({ streamingMessage: nextContent });
             },
             (nextReasoning) => {
@@ -212,6 +313,7 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
           const persistedUserMessageId = streamResult.userMessageId ?? inflight.user_message_id;
           if (streamResult.failure) {
             persistInflightStream(sessionId, null);
+            finishRequestLifecycle(sessionId, resumePersona, "error", streamResult.failure);
             set({
               messages: currentMessages,
               streamingMessage: streamResult.content,
@@ -225,6 +327,7 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
                 streamResult.failure,
                 streamResult.content,
                 streamResult.reasoning,
+                resumePersona,
               ),
             });
             await get().refreshSessions();
@@ -241,6 +344,7 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
               user_message_id: persistedUserMessageId,
               created_at: Date.now(),
             });
+            finishRequestLifecycle(sessionId, resumePersona, "error", "流式连接已中断");
             set({
               streamRecovery: {
                 session_id: sessionId,
@@ -257,6 +361,7 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
           } else {
             persistInflightStream(sessionId, null);
             const refreshedMessages = await fetchSessionMessages(ensureToken(get().token), sessionId);
+            finishRequestLifecycle(sessionId, resumePersona, "success");
             set({
               messages: refreshedMessages,
               streamingMessage: "",
@@ -275,6 +380,7 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
             user_message_id: inflight.user_message_id,
             created_at: Date.now(),
           });
+          finishRequestLifecycle(sessionId, resumePersona, "error", getErrorMessage(resumeError));
           set({
             streamRecovery: {
               session_id: sessionId,
@@ -360,10 +466,12 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
 
   clearSession: () => {
     previewStreamCancelRequested = true;
+    clearLifecycleTimers();
     warnBudget(get());
-    set({
+    set((state) => ({
       sessionId: null,
       streamingPersona: null,
+      personaLifecycle: isolateLifecycleOnSessionSwitch(state.personaLifecycle, null),
       messages: [],
       streamingMessage: "",
       streamingReasoning: "",
@@ -371,7 +479,7 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
       sessionUsage: ZERO_SESSION_USAGE,
       streamRecovery: null,
       streamFailure: null,
-    });
+    }));
   },
 
   stopStreaming: () => {
@@ -392,15 +500,17 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
       }).catch(() => {});
     }
     const persona = get().streamingPersona ?? get().selectedPersona;
+    const selectedModelId = get().selectedModel;
+    const selectedModelLabel = get().models.find((m) => m.id === selectedModelId)?.name || selectedModelId;
     if (partial.trim() && currentSessionId) {
       const partialMessage: Message = {
         id: crypto.randomUUID(),
         session_id: currentSessionId,
         role: "assistant",
-        content: partial,
+        content: stripThinkingContent(partial),
         attachments: [],
         created_at: Date.now(),
-        model: get().selectedModel,
+        model: selectedModelLabel,
         persona,
         reasoning_summary: null,
       };
@@ -419,6 +529,7 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
         sendingMessage: false,
       });
     }
+    finishRequestLifecycle(currentSessionId, persona, "cancelled");
     get().pushToast("已停止当前流式接收。", "info");
   },
 
@@ -448,6 +559,7 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
       };
       set((state) => ({
         sendingMessage: true,
+        streamingSessionId: currentSessionId,
         streamingPersona: persona,
         streamingMessage: "",
         streamingReasoning: "",
@@ -456,8 +568,14 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
         streamRecovery: null,
         messages: [...state.messages, userMessage]
       }));
+      beginRequestLifecycle(currentSessionId, persona, 160);
       previewStreamCancelRequested = false;
       try {
+        // Brief realistic waiting/thinking beat before synthetic preview chunks begin
+        await new Promise<void>((resolve) => { window.setTimeout(resolve, 260); });
+        if (previewStreamCancelRequested) {
+          return;
+        }
         const responseText = previewPersonaReply(persona, PREVIEW_RESPONSE_TEXTS[Math.floor(Math.random() * PREVIEW_RESPONSE_TEXTS.length)]);
         let streamed = "";
         const chunkSize = 4;
@@ -470,6 +588,7 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
             return;
           }
           streamed += responseText.slice(i, i + chunkSize);
+          markRespondingIfVisible(currentSessionId, persona, streamed);
           set({ streamingMessage: streamed });
         }
         const assistantMessage: Message = {
@@ -489,6 +608,7 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
           streamingReasoning: "",
           sessionUsage: { total_tokens: state.sessionUsage.total_tokens + 50, total_cost_usd: state.sessionUsage.total_cost_usd + 0.0001 },
         }));
+        finishRequestLifecycle(currentSessionId, persona, resolveCompletionLifecyclePhase(persona, streamed));
         const finalMessages = get().messages.filter((m) => m.session_id === currentSessionId);
         previewSessionMessages.set(currentSessionId, finalMessages);
         if (newSession) {
@@ -523,13 +643,16 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
 
     set((state) => ({
       sendingMessage: true,
+      streamingSessionId: sessionId,
       streamingPersona: persona,
       streamingMessage: "",
       streamingReasoning: "",
       streamingThinkingTopic: "",
+      streamFailure: null,
       streamRecovery: null,
       messages: [...state.messages, userMessage],
     }));
+    beginRequestLifecycle(sessionId, persona);
 
     try {
       const budgetStatus = calcBudgetStatus(
@@ -588,6 +711,7 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
         streamCursor,
         get().logLevel,
         (nextContent) => {
+          markRespondingIfVisible(sessionId, persona, nextContent);
           if (get().sessionId === sessionId) set({ streamingMessage: nextContent });
         },
         (nextReasoning) => {
@@ -599,11 +723,18 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
       persistInflightStream(sessionId, null);
       const persistedUserMessageId = streamResult.userMessageId ?? serverUserMessageId ?? userMessage.id;
 
+      // If the user explicitly clicked Stop while this stream was running, do not overwrite cancelled state
+      if (get().personaLifecycle?.phase === "cancelled" && !get().sendingMessage) {
+        return;
+      }
+
       if (streamResult.failure) {
+        finishRequestLifecycle(sessionId, persona, "error", streamResult.failure);
         set((state) => ({
           messages: replaceMessageId(state.messages, userMessage.id, persistedUserMessageId),
           streamingMessage: streamResult.content,
           streamingReasoning: streamResult.reasoning,
+          sendingMessage: false,
           streamFailure: buildStreamFailureState(
             sessionId,
             jobId,
@@ -612,6 +743,7 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
             streamResult.failure,
             streamResult.content,
             streamResult.reasoning,
+            persona,
           ),
         }));
         if (newSession) {
@@ -630,13 +762,15 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
           attachments: recoveredAssistant.attachments ?? [],
         };
       } else {
+        const selectedModelId = get().selectedModel;
+        const selectedModelLabel = get().models.find((m) => m.id === selectedModelId)?.name || selectedModelId;
         assistantMessage = {
           id: crypto.randomUUID(),
           session_id: sessionId,
           role: "assistant",
-          content: streamResult.content,
+          content: stripThinkingContent(streamResult.content),
           created_at: Date.now(),
-          model: get().selectedModel,
+          model: selectedModelLabel,
           persona,
           reasoning_summary: null,
         };
@@ -653,6 +787,7 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
         streamFailure: null,
         sendingMessage: false,
       }));
+      finishRequestLifecycle(sessionId, persona, resolveCompletionLifecyclePhase(persona, assistantMessage.content));
 
       if (newSession) {
         await get().refreshSessions();
@@ -666,7 +801,9 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
       }
     } catch (error) {
       persistInflightStream(sessionId, null);
-      get().pushToast(getErrorMessage(error), "error");
+      const errMessage = getErrorMessage(error);
+      finishRequestLifecycle(sessionId, persona, "error", errMessage);
+      get().pushToast(errMessage, "error");
       set({ streamingMessage: "", streamingReasoning: "", streamingThinkingTopic: "", streamFailure: null, streamRecovery: null, sendingMessage: false });
       throw error;
     }
@@ -719,8 +856,10 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
     const filteredMessages = messages.slice(0, lastVisibleMessage.role === "assistant" ? lastVisibleIndex : lastVisibleIndex + 1);
     const persona = get().selectedPersona;
 
+    const sessionId = sourceUserMessage.session_id || get().sessionId;
     set({
       sendingMessage: true,
+      streamingSessionId: sessionId,
       streamingPersona: persona,
       streamingMessage: "",
       streamingReasoning: "",
@@ -731,20 +870,34 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
     });
 
     if (get().previewMode) {
-      const sessionId = sourceUserMessage.session_id || get().sessionId;
       if (!sessionId) {
         set({ sendingMessage: false });
         return;
       }
+      beginRequestLifecycle(sessionId, persona, 160);
+      previewStreamCancelRequested = false;
       try {
+        await new Promise<void>((resolve) => {
+          window.setTimeout(resolve, 260);
+        });
+        if (previewStreamCancelRequested) {
+          return;
+        }
         const responseText = previewPersonaReply(persona, PREVIEW_RESPONSE_TEXTS[Math.floor(Math.random() * PREVIEW_RESPONSE_TEXTS.length)]);
         let streamed = "";
         const chunkSize = 4;
         for (let i = 0; i < responseText.length; i += chunkSize) {
+          if (previewStreamCancelRequested) {
+            return;
+          }
           await new Promise<void>((resolve) => {
             window.setTimeout(resolve, PREVIEW_STREAM_CHUNK_DELAY_MS);
           });
+          if (previewStreamCancelRequested) {
+            return;
+          }
           streamed += responseText.slice(i, i + chunkSize);
+          markRespondingIfVisible(sessionId, persona, streamed);
           set({ streamingMessage: streamed });
         }
         const assistantMessage: Message = {
@@ -765,6 +918,7 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
           streamingThinkingTopic: "",
           sessionUsage: { total_tokens: state.sessionUsage.total_tokens + 50, total_cost_usd: state.sessionUsage.total_cost_usd + 0.0001 },
         }));
+        finishRequestLifecycle(sessionId, persona, resolveCompletionLifecyclePhase(persona, streamed));
         const finalMessages = get().messages.filter((message) => message.session_id === sessionId);
         previewSessionMessages.set(sessionId, finalMessages);
       } finally {
@@ -773,11 +927,11 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
       return;
     }
 
-    const sessionId = sourceUserMessage.session_id || get().sessionId;
     if (!sessionId) {
       set({ sendingMessage: false });
       return;
     }
+    beginRequestLifecycle(sessionId, persona);
 
     try {
       const token = ensureToken(get().token);
@@ -837,6 +991,7 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
         normalizedSubmitCursor.cursor,
         get().logLevel,
         (nextContent) => {
+          markRespondingIfVisible(sessionId, persona, nextContent);
           if (get().sessionId === sessionId) set({ streamingMessage: nextContent });
         },
         (nextReasoning) => {
@@ -848,7 +1003,12 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
       persistInflightStream(sessionId, null);
       const persistedUserMessageId = streamResult.userMessageId ?? submit.user_message_id ?? sourceUserMessage.id;
 
+      if (get().personaLifecycle?.phase === "cancelled" && !get().sendingMessage) {
+        return;
+      }
+
       if (streamResult.failure) {
+        finishRequestLifecycle(sessionId, persona, "error", streamResult.failure);
         set((state) => ({
           messages: replaceMessageId(state.messages, sourceUserMessage.id, persistedUserMessageId),
           streamingMessage: streamResult.content,
@@ -861,6 +1021,7 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
             streamResult.failure,
             streamResult.content,
             streamResult.reasoning,
+            persona,
           ),
         }));
         await get().refreshUsage();
@@ -869,14 +1030,16 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
         return;
       }
 
+      const selectedModelId = get().selectedModel;
+      const selectedModelLabel = get().models.find((m) => m.id === selectedModelId)?.name || selectedModelId;
       const assistantMessage: Message = {
         id: crypto.randomUUID(),
         session_id: sessionId,
         role: "assistant",
-        content: streamResult.content,
+        content: stripThinkingContent(streamResult.content),
         attachments: [],
         created_at: Date.now(),
-        model: get().selectedModel,
+        model: selectedModelLabel,
         persona,
         reasoning_summary: null,
       };
@@ -894,6 +1057,7 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
           streamFailure: null,
         };
       });
+      finishRequestLifecycle(sessionId, persona, resolveCompletionLifecyclePhase(persona, assistantMessage.content));
 
       await get().refreshUsage();
       await get().refreshSessionUsage(sessionId);
@@ -902,7 +1066,9 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
       }
     } catch (error) {
       persistInflightStream(sessionId, null);
-      get().pushToast(`Failed to regenerate message: ${getErrorMessage(error)}`, "error");
+      const errMessage = getErrorMessage(error);
+      finishRequestLifecycle(sessionId, persona, "error", errMessage);
+      get().pushToast(`Failed to regenerate message: ${errMessage}`, "error");
       set({ streamingMessage: "", streamingReasoning: "", streamingThinkingTopic: "", streamFailure: null, streamRecovery: null });
       throw error;
     } finally {
@@ -921,11 +1087,13 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
     }
     const currentContent = get().streamingMessage;
     const currentReasoning = get().streamingReasoning;
+    const reconnectPersona = get().streamingPersona ?? get().selectedPersona;
     set({
       sendingMessage: true,
       streamRecovery: { ...recovery, mode: "reconnecting", last_error: null },
       streamFailure: null,
     });
+    beginRequestLifecycle(recovery.session_id, reconnectPersona);
     try {
       const resumeCursor = normalizeCursorSequence(recovery.cursor);
       const cursorToUse = (currentContent || currentReasoning) ? resumeCursor.cursor : "";
@@ -936,6 +1104,7 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
         cursorToUse,
         get().logLevel,
         (nextContent) => {
+          markRespondingIfVisible(recovery.session_id, reconnectPersona, nextContent);
           if (get().sessionId === recovery.session_id) set({ streamingMessage: nextContent });
         },
         (nextReasoning) => {
@@ -947,6 +1116,7 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
       const persistedUserMessageId = streamResult.userMessageId ?? recovery.user_message_id;
       if (streamResult.failure) {
         persistInflightStream(recovery.session_id, null);
+        finishRequestLifecycle(recovery.session_id, reconnectPersona, "error", streamResult.failure);
         set({
           messages: get().messages,
           streamingMessage: streamResult.content,
@@ -960,6 +1130,7 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
             streamResult.failure,
             streamResult.content,
             streamResult.reasoning,
+            reconnectPersona,
           ),
         });
         await get().refreshSessions();
@@ -975,6 +1146,7 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
           user_message_id: persistedUserMessageId,
           created_at: Date.now(),
         });
+        finishRequestLifecycle(recovery.session_id, reconnectPersona, "error", "SSE disconnected again.");
         set((state) => ({
           streamRecovery: state.streamRecovery
             ? {
@@ -991,6 +1163,7 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
       }
       persistInflightStream(recovery.session_id, null);
       const refreshedMessages = await fetchSessionMessages(ensureToken(get().token), recovery.session_id);
+      finishRequestLifecycle(recovery.session_id, reconnectPersona, "success");
       set({
         messages: refreshedMessages,
         streamingMessage: "",
@@ -1002,6 +1175,7 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
       await get().refreshSessions();
       await get().refreshSessionUsage(recovery.session_id);
     } catch (error) {
+      finishRequestLifecycle(recovery.session_id, reconnectPersona, "error", getErrorMessage(error));
       set((state) => ({
         streamRecovery: state.streamRecovery
           ? {
@@ -1225,4 +1399,5 @@ export const createChatSlice: StateCreator<Store, [], [], ChatSlice> = (set, get
       }
     );
   },
-});
+};
+};

@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { API_URL as UNIFIED_API_URL, isPreviewAvailable as UNIFIED_isPreviewAvailable } from "../config";
+import type { PersonaLifecycleEntry } from "../utils/personaLifecycle";
 import type {
   AiProvider,
   AiProviderProtocol,
@@ -123,8 +124,11 @@ export interface Store {
   loadingMessages: boolean;
   sendingMessage: boolean;
   selectedPersona: ChatPersona;
+  streamingSessionId: string | null;
   streamingPersona: ChatPersona | null;
+  personaLifecycle: PersonaLifecycleEntry | null;
   setSelectedPersona: (persona: ChatPersona) => void;
+  previewAronaAngry: () => void;
   streamingMessage: string;
   streamingReasoning: string;
   streamingThinkingTopic: string;
@@ -376,7 +380,7 @@ export const PREVIEW_MOCK_LIMITS: UserLimitsStatus = {
 };
 
 export const PREVIEW_RESPONSE_TEXTS = [
-  "This is a **preview environment** — real AI responses are not available here, but you can explore the full interface.\n\nSCHALE Terminal supports Markdown, code blocks, LaTeX math, reasoning traces, and file attachments. Try navigating between sessions in the sidebar, or open Settings to see the available options!",
+  "This is a **preview environment** — real AI responses are not available here, but you can explore the full interface.\n\nSCHALE Terminal supports Markdown, code blocks, LaTeX math, and file attachments. Try navigating between sessions in the sidebar, or open Settings to see the available options!",
   "Hello, Sensei! I'm running in **preview mode**, so I can't connect to the real AI backend.\n\nIn a production deployment I would answer your questions, assist with research, writing, coding, and much more. Feel free to keep exploring — all UI components are fully functional in this preview build. 🌸",
   "**Preview build note:** Backend connectivity is disabled in this environment.\n\nYou can still browse example conversations, switch sessions, adjust settings locally, and get a feel for the overall layout and interaction patterns of SCHALE Terminal.",
 ];
@@ -876,6 +880,7 @@ export type StreamFailureState = {
   error: string;
   content: string;
   reasoning: string;
+  persona?: ChatPersona;
   created_at: number;
 };
 
@@ -1060,6 +1065,7 @@ export const buildStreamFailureState = (
   error: string,
   content: string,
   reasoning: string,
+  persona?: ChatPersona,
 ): StreamFailureState => ({
   session_id: sessionId,
   job_id: jobId,
@@ -1068,6 +1074,7 @@ export const buildStreamFailureState = (
   error,
   content,
   reasoning,
+  persona,
   created_at: Date.now(),
 });
 

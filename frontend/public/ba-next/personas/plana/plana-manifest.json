@@ -1,0 +1,452 @@
+{
+  "schemaVersion": 1,
+  "character": "plana",
+  "displayName": "Plana",
+  "spritesheetPath": "plana-atlas.png",
+  "avatarPath": "plana-avatar.png",
+  "spritesheetLayout": {
+    "columns": 8,
+    "rows": 11,
+    "cellWidth": 192,
+    "cellHeight": 208,
+    "neutralLookFrame": {
+      "rowIndex": 0,
+      "columnIndex": 6
+    },
+    "lookDirectionCount": 0
+  },
+  "states": {
+    "idle": {
+      "frames": [
+        {
+          "rowIndex": 0,
+          "columnIndex": 0,
+          "durationMs": 600
+        },
+        {
+          "rowIndex": 0,
+          "columnIndex": 1,
+          "durationMs": 320
+        },
+        {
+          "rowIndex": 0,
+          "columnIndex": 2,
+          "durationMs": 110
+        },
+        {
+          "rowIndex": 0,
+          "columnIndex": 3,
+          "durationMs": 300
+        },
+        {
+          "rowIndex": 0,
+          "columnIndex": 4,
+          "durationMs": 460
+        },
+        {
+          "rowIndex": 0,
+          "columnIndex": 5,
+          "durationMs": 330
+        }
+      ],
+      "loop": true,
+      "sourcePoses": [
+        "neutral",
+        "neutral",
+        "blink",
+        "neutral",
+        "neutral",
+        "neutral"
+      ]
+    },
+    "working": {
+      "frames": [
+        {
+          "rowIndex": 1,
+          "columnIndex": 0,
+          "durationMs": 140
+        },
+        {
+          "rowIndex": 1,
+          "columnIndex": 1,
+          "durationMs": 140
+        },
+        {
+          "rowIndex": 1,
+          "columnIndex": 2,
+          "durationMs": 140
+        },
+        {
+          "rowIndex": 1,
+          "columnIndex": 3,
+          "durationMs": 140
+        },
+        {
+          "rowIndex": 1,
+          "columnIndex": 4,
+          "durationMs": 140
+        },
+        {
+          "rowIndex": 1,
+          "columnIndex": 5,
+          "durationMs": 140
+        },
+        {
+          "rowIndex": 1,
+          "columnIndex": 6,
+          "durationMs": 140
+        },
+        {
+          "rowIndex": 1,
+          "columnIndex": 7,
+          "durationMs": 140
+        }
+      ],
+      "loop": true,
+      "sourcePoses": [
+        "working",
+        "working",
+        "working",
+        "working",
+        "working",
+        "working",
+        "working",
+        "working"
+      ]
+    },
+    "responding": {
+      "frames": [
+        {
+          "rowIndex": 2,
+          "columnIndex": 0,
+          "durationMs": 130
+        },
+        {
+          "rowIndex": 2,
+          "columnIndex": 1,
+          "durationMs": 130
+        },
+        {
+          "rowIndex": 2,
+          "columnIndex": 2,
+          "durationMs": 130
+        },
+        {
+          "rowIndex": 2,
+          "columnIndex": 3,
+          "durationMs": 130
+        },
+        {
+          "rowIndex": 2,
+          "columnIndex": 4,
+          "durationMs": 130
+        },
+        {
+          "rowIndex": 2,
+          "columnIndex": 5,
+          "durationMs": 130
+        },
+        {
+          "rowIndex": 2,
+          "columnIndex": 6,
+          "durationMs": 130
+        },
+        {
+          "rowIndex": 2,
+          "columnIndex": 7,
+          "durationMs": 130
+        }
+      ],
+      "loop": true,
+      "sourcePoses": [
+        "working",
+        "working",
+        "working",
+        "working",
+        "working",
+        "working",
+        "working",
+        "working"
+      ]
+    },
+    "wave": {
+      "frames": [
+        {
+          "rowIndex": 3,
+          "columnIndex": 0,
+          "durationMs": 200
+        },
+        {
+          "rowIndex": 3,
+          "columnIndex": 1,
+          "durationMs": 200
+        },
+        {
+          "rowIndex": 3,
+          "columnIndex": 2,
+          "durationMs": 260
+        },
+        {
+          "rowIndex": 3,
+          "columnIndex": 3,
+          "durationMs": 210
+        }
+      ],
+      "loop": false,
+      "sourcePoses": [
+        "neutral",
+        "wave",
+        "wave",
+        "wave"
+      ]
+    },
+    "success": {
+      "frames": [
+        {
+          "rowIndex": 4,
+          "columnIndex": 0,
+          "durationMs": 140
+        },
+        {
+          "rowIndex": 4,
+          "columnIndex": 1,
+          "durationMs": 140
+        },
+        {
+          "rowIndex": 4,
+          "columnIndex": 2,
+          "durationMs": 300
+        },
+        {
+          "rowIndex": 4,
+          "columnIndex": 3,
+          "durationMs": 300
+        },
+        {
+          "rowIndex": 4,
+          "columnIndex": 4,
+          "durationMs": 320
+        }
+      ],
+      "loop": false,
+      "sourcePoses": [
+        "neutral",
+        "success",
+        "success",
+        "success",
+        "success"
+      ]
+    },
+    "concern": {
+      "frames": [
+        {
+          "rowIndex": 5,
+          "columnIndex": 0,
+          "durationMs": 230
+        },
+        {
+          "rowIndex": 5,
+          "columnIndex": 1,
+          "durationMs": 230
+        },
+        {
+          "rowIndex": 5,
+          "columnIndex": 2,
+          "durationMs": 230
+        },
+        {
+          "rowIndex": 5,
+          "columnIndex": 3,
+          "durationMs": 230
+        },
+        {
+          "rowIndex": 5,
+          "columnIndex": 4,
+          "durationMs": 230
+        },
+        {
+          "rowIndex": 5,
+          "columnIndex": 5,
+          "durationMs": 230
+        },
+        {
+          "rowIndex": 5,
+          "columnIndex": 6,
+          "durationMs": 230
+        },
+        {
+          "rowIndex": 5,
+          "columnIndex": 7,
+          "durationMs": 230
+        }
+      ],
+      "loop": true,
+      "sourcePoses": [
+        "concern",
+        "concern",
+        "concern",
+        "concern",
+        "concern",
+        "concern",
+        "concern",
+        "concern"
+      ]
+    },
+    "waiting": {
+      "frames": [
+        {
+          "rowIndex": 6,
+          "columnIndex": 0,
+          "durationMs": 380
+        },
+        {
+          "rowIndex": 6,
+          "columnIndex": 1,
+          "durationMs": 340
+        },
+        {
+          "rowIndex": 6,
+          "columnIndex": 2,
+          "durationMs": 320
+        },
+        {
+          "rowIndex": 6,
+          "columnIndex": 3,
+          "durationMs": 330
+        },
+        {
+          "rowIndex": 6,
+          "columnIndex": 4,
+          "durationMs": 330
+        },
+        {
+          "rowIndex": 6,
+          "columnIndex": 5,
+          "durationMs": 360
+        }
+      ],
+      "loop": true,
+      "sourcePoses": [
+        "happy",
+        "happy",
+        "neutral",
+        "neutral",
+        "neutral",
+        "happy"
+      ]
+    },
+    "thinking": {
+      "frames": [
+        {
+          "rowIndex": 7,
+          "columnIndex": 0,
+          "durationMs": 245
+        },
+        {
+          "rowIndex": 7,
+          "columnIndex": 1,
+          "durationMs": 245
+        },
+        {
+          "rowIndex": 7,
+          "columnIndex": 2,
+          "durationMs": 245
+        },
+        {
+          "rowIndex": 7,
+          "columnIndex": 3,
+          "durationMs": 245
+        },
+        {
+          "rowIndex": 7,
+          "columnIndex": 4,
+          "durationMs": 245
+        },
+        {
+          "rowIndex": 7,
+          "columnIndex": 5,
+          "durationMs": 245
+        }
+      ],
+      "loop": true,
+      "sourcePoses": [
+        "thinking",
+        "thinking",
+        "thinking",
+        "thinking",
+        "thinking",
+        "thinking"
+      ]
+    },
+    "happy": {
+      "frames": [
+        {
+          "rowIndex": 8,
+          "columnIndex": 0,
+          "durationMs": 250
+        },
+        {
+          "rowIndex": 8,
+          "columnIndex": 1,
+          "durationMs": 250
+        },
+        {
+          "rowIndex": 8,
+          "columnIndex": 2,
+          "durationMs": 250
+        },
+        {
+          "rowIndex": 8,
+          "columnIndex": 3,
+          "durationMs": 250
+        },
+        {
+          "rowIndex": 8,
+          "columnIndex": 4,
+          "durationMs": 250
+        },
+        {
+          "rowIndex": 8,
+          "columnIndex": 5,
+          "durationMs": 250
+        }
+      ],
+      "loop": true,
+      "sourcePoses": [
+        "happy",
+        "happy",
+        "happy",
+        "happy",
+        "happy",
+        "happy"
+      ]
+    }
+  },
+  "aliases": {
+    "ready": "success",
+    "error": "concern",
+    "failed": "concern",
+    "review": "happy",
+    "running": "working",
+    "jumping": "success",
+    "waving": "wave",
+    "streaming": "responding",
+    "idle": "idle",
+    "generating": "thinking"
+  },
+  "source": {
+    "description": "Original generated fan illustration; independently drawn 8 full-body key poses. Ground-anchored registered sprites and slow procedural halo animation; not an official game asset. No user or model text used. No model reasoning content used.",
+    "visualReference": "官方立绘视觉特征：银白长发、观看者左眼遮挡及左侧白发带/单侧辫、右侧可见紫灰眼、深海军蓝水手制服和玫红光环。",
+    "referenceLinks": [
+      "https://4th-anniversary.bluearchive.jp/?menu=attraction",
+      "https://kivo.wiki/data/character/173?mode=info"
+    ]
+  },
+  "integrationNotes": [
+    "No look-direction rows; rows 9-10 intentionally blank. Do not sample them.",
+    "Animations are visual client states, not actual hidden reasoning. Never expose reasoning tokens.",
+    "Use prefers-reduced-motion or static first frame fallback.",
+    "Finish/error state should hold at least one second; do not flip rapidly between status halos.",
+    "Use frame duration metadata and separate queued/streaming status, never infer hidden reasoning."
+  ]
+}

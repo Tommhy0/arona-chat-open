@@ -217,10 +217,12 @@ test("history search, rename dialog, library, attachments, and help modal", asyn
   await expect(page.locator(".arona-msg.is-assistant").first()).toBeVisible();
   await expect(page.locator(".arona-reasoning")).toHaveCount(0);
 
-  // Open existing preview session & rename via native <dialog>
+  // Open existing preview session & verify legacy messages without explicit persona stay neutral ("助手", default emblem)
   await page.getByRole("button", { name: "Welcome to SCHALE Terminal" }).click();
   await expect(page.locator(".arona-location__title")).toContainText("Welcome to SCHALE Terminal");
   await expect(page.locator(".arona-msg.is-user").first()).toContainText("Hello Arona");
+  await expect(page.locator(".arona-msg-row.is-assistant").first().locator('[data-persona-avatar="default"]')).toBeVisible();
+  await expect(page.locator(".arona-msg-row.is-assistant .arona-msg__author").first()).toHaveText("助手");
 
   await page.locator(".arona-session-item.is-active").getByRole("button", { name: "会话操作" }).click();
   await page.getByRole("menuitem", { name: "重命名对话" }).click();
@@ -261,6 +263,14 @@ test("reduced motion disables animated layers and unmodified upstream ba-click-f
 
   const beforeAnim = await page.locator(".ba-shell").evaluate((el) => getComputedStyle(el, "::before").animationName);
   expect(beforeAnim).toBe("none");
+
+  // Switch to Arona and verify sprite player honors prefers-reduced-motion (including rare angry preview)
+  const personaGroup = page.getByRole("radiogroup", { name: "对话人设" });
+  await personaGroup.locator("label").filter({ hasText: "阿罗娜" }).click();
+  await expect(page.locator('[data-persona-sprite="arona"][data-sprite-mode="reduced-motion"]')).toBeVisible();
+  await page.locator('[data-action="preview-arona-angry"]').click();
+  await expect(page.locator('[data-persona-sprite="arona"][data-sprite-mode="reduced-motion"][data-sprite-clip="angry"]')).toBeVisible();
+  await expect(page.locator('.arona-welcome__hero[data-lifecycle-phase="idle"]')).toBeVisible({ timeout: 5000 });
 
   await page.mouse.click(720, 420);
   await expect(page.locator("canvas.ba-fx-canvas")).toHaveCount(0);
@@ -306,10 +316,17 @@ test("switch Plana and Arona in one conversation without relabeling earlier repl
   const planaRadio = personaGroup.getByRole("radio", { name: "普拉娜" });
   const aronaRadio = personaGroup.getByRole("radio", { name: "阿罗娜" });
 
+  // Default welcome hero must stay neutral (never misclassified as Arona or Plana)
+  await expect(page.locator('.arona-welcome__hero[data-welcome-persona="default"]')).toBeVisible();
+  await expect(page.locator('.arona-welcome__hero [data-persona-avatar="default"]')).toBeVisible();
+
   await planaLabel.click();
   await expect(planaRadio).toBeChecked();
   await expect(page.locator(".arona-app")).toHaveAttribute("data-persona", "plana");
   await expect(page.locator(".arona-motion-curtain")).toHaveCount(0, { timeout: 6000 });
+  // Plana uses her own independent animated sprite atlas and transparent portrait
+  await expect(page.locator('[data-persona-sprite="plana"][data-sprite-mode="animated"] canvas.arona-sprite-canvas')).toBeVisible();
+  await expect(page.locator('[data-action="preview-arona-angry"]')).toHaveCount(0);
 
   const input = page.getByRole("textbox", { name: "输入消息" });
   await expect(input).toHaveAttribute("placeholder", "向普拉娜发送消息…");
@@ -317,6 +334,7 @@ test("switch Plana and Arona in one conversation without relabeling earlier repl
   await page.getByRole("button", { name: "发送消息" }).click();
   await expect(planaRadio).toBeDisabled();
   await expect(page.locator(".arona-msg.is-assistant .arona-msg__author").last()).toHaveText("普拉娜");
+  await expect(page.locator('img[data-persona-avatar="plana"][src="/ba-next/personas/plana/plana-avatar.png"]')).toBeVisible();
   await expect(page.getByRole("button", { name: "发送消息" })).toBeVisible({ timeout: 20000 });
   await expect(page.locator(".arona-msg.is-assistant").last()).toContainText("并非模型生成");
 
@@ -325,8 +343,26 @@ test("switch Plana and Arona in one conversation without relabeling earlier repl
   await expect(page.locator(".arona-motion-curtain")).toHaveCount(0, { timeout: 6000 });
   await input.fill("Synthetic Arona test");
   await page.getByRole("button", { name: "发送消息" }).click();
+  // Arona dynamic sprite canvas appears during waiting/responding lifecycle
+  await expect(page.locator('[data-persona-sprite="arona"][data-sprite-mode="animated"] canvas.arona-sprite-canvas')).toBeVisible({ timeout: 5000 });
   await expect(page.getByRole("button", { name: "发送消息" })).toBeVisible({ timeout: 20000 });
   await expect(page.locator(".arona-msg.is-assistant .arona-msg__author")).toHaveText(["普拉娜", "阿罗娜"]);
+  await expect(page.locator('.arona-msg-row.is-assistant [data-persona-avatar="plana"]')).toHaveCount(1);
+  await expect(page.locator('.arona-msg-row.is-assistant [data-persona-avatar="arona"]')).toHaveCount(1);
+
+  // Stop mid-stream verifies independent cancelled feedback and clean isolation on new chat
+  await input.fill("Synthetic Arona cancel test");
+  await page.getByRole("button", { name: "发送消息" }).click();
+  await page.getByRole("button", { name: "停止接收" }).click();
+  await expect(page.locator('[data-persona-stage="arona"][data-lifecycle-phase="cancelled"]')).toBeVisible();
+  await page.locator('.ba-float-dock[data-ba-dock="actions"] > button').filter({ hasText: "新对话" }).click();
+  await expect(page.locator('[data-lifecycle-phase="cancelled"]')).toHaveCount(0);
+  await expect(page.locator('.arona-welcome__hero [data-persona-sprite="arona"][data-sprite-mode="animated"]')).toBeVisible();
+
+  // Explicit user-triggered Arona rare angry preview plays once and returns to idle
+  await page.locator('[data-action="preview-arona-angry"]').click();
+  await expect(page.locator('.arona-welcome__hero[data-lifecycle-phase="angry"] [data-persona-sprite="arona"][data-sprite-clip="angry"]')).toBeVisible();
+  await expect(page.locator('.arona-welcome__hero[data-lifecycle-phase="idle"]')).toBeVisible({ timeout: 5000 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 
   await page.reload();

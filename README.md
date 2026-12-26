@@ -18,12 +18,13 @@ All conversations, attachments, library files, usage analytics, and API keys are
   - Zero cloud dependencies: embeds a local loopback multi-protocol LLM engine inside Electron.
   - Offers both a standard Windows Setup installer (`Arona-Chat-*-win-x64-setup.exe`) and a zero-install single-file Portable executable (`Arona-Chat-*-win-x64-portable.exe`).
   - API keys encrypted at rest with Windows DPAPI; local data stored cleanly in `%APPDATA%\Arona Chat\`.
-- **💙 Authentic Arona & Plana Dual Personas**
-  - Switch seamlessly between **Default**, **Arona (阿罗娜)**, and **Plana (普拉娜)** right from the workspace header without relabeling earlier replies.
-  - Refined character prompts balancing authentic *Blue Archive* Shittim Chest personality, natural Chinese/Japanese/English voice, and strict technical/coding/LaTeX reliability.
+- **💙 Authentic Arona & Plana Dual Personas + Dynamic Lifecycle Animations**
+  - Switch seamlessly between **Default**, **Arona (阿罗娜)**, and **Plana (普拉娜)** right from the workspace header without relabeling earlier replies (default/legacy messages stay cleanly neutral).
+  - Independent original fan-art sprite atlases & portraits driven purely by real request lifecycle (`idle → waiting/thinking → responding → success → idle`, with independent `cancelled` / `error` feedback and Arona's rare explicit-roleplay / preview-only `angry` strip), supporting `prefers-reduced-motion` and static fallback.
+  - All internal thinking/reasoning text is strictly hidden across closed-source and open-source models while preserving literal `<think>` examples inside Markdown inline/fenced code; Token usage lives cleanly inside **Settings → Usage**.
 - **🔑 15 Mainstream LLM Presets & Full Multi-Protocol Engine**
   - Built-in one-click presets with **Live Connection Test** and **Upstream Model Fetch**:
-    - **Cloud APIs**: OpenRouter, OpenAI (Chat & Responses API), Anthropic Claude (native `x-api-key` + Extended Thinking), Google Gemini (native `x-goog-api-key` + `thought` stream), DeepSeek (full R1 `reasoning_content`), Alibaba DashScope (Qwen), Zhipu GLM, Moonshot (Kimi), Volcengine Ark (Doubao), SiliconFlow, xAI (Grok), Groq, Azure OpenAI, plus any custom relay.
+    - **Cloud APIs**: OpenRouter, OpenAI (Chat & Responses API), Anthropic Claude (native `x-api-key`), Google Gemini (native `x-goog-api-key`), DeepSeek (V3 / R1), Alibaba DashScope (Qwen), Zhipu GLM, Moonshot (Kimi), Volcengine Ark (Doubao), SiliconFlow, xAI (Grok), Groq, Azure OpenAI, plus any custom relay.
     - **Local Models**: Direct keyless connection to **Ollama** (`127.0.0.1:11434/v1`) and **LM Studio** (`127.0.0.1:1234/v1`).
   - Automatic `/v1` endpoint normalization, accidental `Bearer ` prefix stripping, and provider-safe parameter filtering (no cross-provider HTTP 400 errors).
 - **🎨 Rebuilt UI with BA Style Next v4.7**
@@ -120,5 +121,5 @@ arona-chat-open/
 
 - Licensed under **GNU Affero General Public License v3** — see [LICENSE](LICENSE).
 - Forked and expanded from [zhaozhuoran/arona-chat-open](https://github.com/zhaozhuoran/arona-chat-open).
-- Resource notice: see [docs/RESOURCE_COPYRIGHT.md](docs/RESOURCE_COPYRIGHT.md).
+- Resource & fan-art copyright notice: see [docs/RESOURCE_COPYRIGHT.md](docs/RESOURCE_COPYRIGHT.md) (both Arona and Plana sprite/portrait animation sets are original fan artwork; character rights belong to their respective original rights holders).
 - This is a fan-made project and is not affiliated with *Blue Archive*, NEXON, Nexon Games, or Yostar.
