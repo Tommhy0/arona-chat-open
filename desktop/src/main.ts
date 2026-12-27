@@ -190,7 +190,7 @@ if (!gotSingleLock) {
       icon: resolveIconPath(),
       backgroundColor: "#eaf4fb",
       autoHideMenuBar: true,
-      show: !isSmokeCheck,
+      show: false,
       webPreferences: {
         preload: path.join(__dirname, "preload.cjs"),
         contextIsolation: true,
@@ -199,8 +199,14 @@ if (!gotSingleLock) {
       },
     });
 
-    if (bounds.maximized && !isSmokeCheck) {
-      mainWindow.maximize();
+    if (!isSmokeCheck) {
+      mainWindow.once("ready-to-show", () => {
+        if (!mainWindow || mainWindow.isDestroyed()) return;
+        if (bounds.maximized) {
+          mainWindow.maximize();
+        }
+        mainWindow.show();
+      });
     }
 
     mainWindow.webContents.setWindowOpenHandler(({ url }) => {
@@ -223,22 +229,32 @@ if (!gotSingleLock) {
     await mainWindow.loadURL(localServer.url);
 
     if (isSmokeCheck) {
-      await new Promise((resolve) => setTimeout(resolve, 1800));
-      const summary = await mainWindow.webContents.executeJavaScript(`(() => {
-        const logo = document.querySelector('img[data-ba-brand-logo="true"]');
-        const quick = document.querySelector('.ba-quick');
-        const dock = document.querySelector('.ba-float-dock[data-ba-dock="actions"]');
-        const composer = document.querySelector('.arona-composer');
-        return {
-          title: document.title,
-          hasDesktopBridge: Boolean(window.__ARONA_DESKTOP__?.apiUrl),
-          logoLoaded: Boolean(logo && logo.naturalWidth > 200),
-          hasQuick: Boolean(quick),
-          hasDock: Boolean(dock),
-          hasComposer: Boolean(composer),
-          bodyPreview: (document.body.innerText || '').slice(0, 140),
-        };
-      })()`);
+      const deadline = Date.now() + 8000;
+      let summary: Record<string, unknown> | null = null;
+      while (Date.now() < deadline) {
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        summary = await mainWindow.webContents.executeJavaScript(`(() => {
+          const logo = document.querySelector('img[data-ba-brand-logo="true"]');
+          const quick = document.querySelector('.ba-quick');
+          const dock = document.querySelector('.ba-float-dock[data-ba-dock="actions"]');
+          const composer = document.querySelector('.arona-composer');
+          const curtain = document.querySelector('.arona-motion-curtain');
+          return {
+            title: document.title,
+            hasDesktopBridge: Boolean(window.__ARONA_DESKTOP__?.apiUrl),
+            motionVersion: window.BAMotion?.VERSION || null,
+            logoLoaded: Boolean(logo && logo.naturalWidth > 200),
+            hasQuick: Boolean(quick),
+            hasDock: Boolean(dock),
+            hasComposer: Boolean(composer),
+            curtainActive: Boolean(curtain),
+            bodyPreview: (document.body.innerText || '').slice(0, 140),
+          };
+        })()`);
+        if (summary && summary.hasComposer && !summary.curtainActive) {
+          break;
+        }
+      }
       console.log("ARONA_SMOKE_OK:" + JSON.stringify(summary));
       fs.rmSync(dataDir, { recursive: true, force: true });
       app.quit();

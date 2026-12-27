@@ -1,6 +1,6 @@
 @charset "UTF-8";
 /*
- * Arona Chat application layer built strictly atop ba-frontend-style-next v4.7.0
+ * Arona Chat application layer built strictly atop ba-frontend-style-next v4.8.0
  * Loaded after /ba-next/{ba,ba-content,ba-variants,ba-workspace,ba-quick}.css.
  * Palette strictly stays within BA navy/cyan/pale-blue/white/yellow (zero purple/pink in UI).
  */
@@ -98,7 +98,7 @@ body,
   align-items: center;
   gap: 0.7rem;
   min-width: 0;
-  max-width: min(440px, 44vw);
+  max-width: 56rem;
   padding: 0.34rem 1.35rem 0.34rem 0.95rem;
   margin-left: 0.35rem;
 }
@@ -150,6 +150,7 @@ body,
   flex-direction: column;
   min-width: 0;
   line-height: 1.2;
+  overflow-wrap: anywhere;
 }
 
 .arona-location__ws {
@@ -158,18 +159,13 @@ body,
   letter-spacing: 0.08em;
   color: var(--ba-icon);
   text-transform: uppercase;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .arona-location__title {
   font-size: 0.9rem;
   font-weight: 800;
   color: var(--ba-ink);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  text-wrap: balance;
 }
 
 .arona-header-controls {
@@ -177,8 +173,7 @@ body,
   align-items: center;
   justify-content: center;
   gap: 0.55rem;
-  flex: 1 1 auto;
-  min-width: 0;
+  flex: 1 0 auto;
   flex-wrap: nowrap;
 }
 
@@ -293,6 +288,7 @@ body,
   border-radius: 8px;
   object-fit: cover;
   border: 2px solid var(--ba-cyan);
+  background: #fff;
   flex: none;
   display: inline-grid;
   place-items: center;
@@ -315,9 +311,7 @@ body,
 .arona-sidebar__profile strong {
   font-size: 0.92rem;
   color: var(--ba-ink);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 
 .arona-sidebar__profile span {
@@ -325,9 +319,7 @@ body,
   font-weight: 700;
   color: var(--ba-icon);
   letter-spacing: 0.05em;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 
 .arona-sidebar__search {
@@ -885,46 +877,6 @@ body,
   color: var(--ba-navy);
 }
 
-.arona-msg__model {
-  padding: 0.08rem 0.45rem;
-  border-radius: 3px;
-  background: #eaf4ff;
-  border: 1px solid #c9e2f2;
-  color: var(--ba-icon);
-  font-size: 0.7rem;
-  font-weight: 700;
-  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
-}
-
-.arona-msg__time {
-  color: var(--ba-muted);
-  font-size: 0.72rem;
-  font-variant-numeric: tabular-nums;
-}
-
-.arona-streaming-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  color: var(--ba-icon);
-  font-weight: 700;
-  font-size: 0.78rem;
-}
-
-.arona-msg__head--live {
-  justify-content: space-between;
-  align-items: center;
-  gap: 0.6rem;
-}
-
-.arona-msg__head-main {
-  display: inline-flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  min-width: 0;
-}
-
 /* ───────── Dual-Persona Dynamic Sprite Stage (Compact, Zero-Bleed, BA Palette) ───────── */
 .arona-sprite-shell {
   flex: none;
@@ -1002,11 +954,11 @@ body,
   position: relative;
   z-index: 12;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.85rem;
   width: min(880px, calc(100% - 1.5rem));
   min-height: 92px;
-  max-height: 104px;
   margin: 0.15rem auto 0.35rem;
   padding: 0.3rem 0.9rem 0.3rem 0.65rem;
   border-radius: 12px;
@@ -1117,7 +1069,7 @@ body,
 }
 
 .arona-companion-stage__info {
-  flex: 1;
+  flex: 1 1 7rem;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -1151,21 +1103,24 @@ body,
   font-size: 0.9rem;
   font-weight: 800;
   color: var(--ba-navy);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: anywhere;
 }
 
 .arona-companion-stage__sub {
   font-size: 0.77rem;
   color: var(--ba-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+}
+
+.arona-companion-stage__sub,
+.arona-interactive-stage__sub {
+  overflow-wrap: anywhere;
+  max-height: 4.5em;
+  overflow-y: auto;
 }
 
 .arona-companion-stage__tools {
   flex: none;
+  margin-left: auto;
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
@@ -1353,6 +1308,7 @@ body,
 
 .arona-interactive-stage__bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 0.65rem;
@@ -1384,12 +1340,12 @@ body,
 }
 
 .arona-interactive-stage__status {
-  flex: 1;
+  flex: 1 1 10rem;
   min-width: 0;
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 0.45rem;
-  overflow: hidden;
 }
 
 .arona-interactive-stage__title {
@@ -1404,9 +1360,6 @@ body,
   min-width: 0;
   font-size: 0.75rem;
   color: var(--ba-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 /* ───────── Fork Banner & Inline Message Edit & Search Match ───────── */
@@ -2352,7 +2305,7 @@ body,
 
 .arona-float-dock[data-ba-dock="actions"] > button {
   flex: 0 0 auto;
-  min-width: clamp(92px, 8.2vw, 120px);
+  min-width: clamp(88px, 11.5vw, 164px);
   min-height: 54px;
   padding: 0 8px 8px;
 }
@@ -3384,23 +3337,24 @@ body,
   }
 
   .arona-header {
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
     row-gap: 0.5rem;
   }
 
   .arona-brand-plate {
-    max-width: calc(100% - 170px);
+    justify-self: start;
+    max-width: calc(100% - 0.35rem);
   }
 
   .arona-header-controls {
-    order: 3;
-    flex-basis: 100%;
+    grid-column: 1 / -1;
+    grid-row: 2;
     justify-content: flex-start;
     flex-wrap: wrap;
   }
 
   .arona-quick-tools {
-    order: 2;
     margin-left: auto;
   }
 
@@ -3442,6 +3396,18 @@ body,
 }
 
 @media (max-width: 760px) {
+  .arona-brand-plate {
+    grid-column: 1 / -1;
+  }
+
+  .arona-header-controls {
+    grid-column: 1;
+  }
+
+  .arona-shared-header > a {
+    justify-self: start;
+  }
+
   .arona-app {
     --arona-dock-total-h: 66px;
   }
@@ -3611,7 +3577,6 @@ body,
   }
 
   .arona-brand-plate {
-    max-width: calc(100% - 148px);
     padding: 0.24rem 0.78rem 0.24rem 0.65rem;
     gap: 0.4rem;
     margin-left: 0.15rem;
@@ -3622,9 +3587,8 @@ body,
     max-width: 118px;
   }
 
-  .arona-plate-sep,
-  .arona-location {
-    display: none;
+  .arona-location__title {
+    font-size: 0.82rem;
   }
 
   .arona-persona-segment .ba-radio--segment {
@@ -3730,7 +3694,6 @@ body,
 
 @media (max-width: 360px) {
   .arona-brand-plate {
-    max-width: calc(100% - 134px);
     padding-right: 0.55rem;
   }
 

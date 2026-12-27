@@ -4,7 +4,10 @@
 
 ![License](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)
 ![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11%20x64-0078D6.svg)
-![UI](https://img.shields.io/badge/UI-BA%20Style%20Next%20v4.7-72DAFF.svg)
+![Electron](https://img.shields.io/badge/Electron-Desktop-47848F.svg?logo=electron&logoColor=white)
+![React](https://img.shields.io/badge/React-18-61DAFB.svg?logo=react&logoColor=111827)
+![TypeScript](https://img.shields.io/badge/TypeScript-5.6-3178C6.svg?logo=typescript&logoColor=white)
+![Vite](https://img.shields.io/badge/Vite-6-646CFF.svg?logo=vite&logoColor=white)
 
 **Arona Chat** 是一款灵感源自《蔚蓝档案》「什亭之匣」界面的 **Windows 原生桌面客户端（`.exe`）**。下载后双击即可运行——**无需部署网页服务器、无需 Cloudflare / Clerk 账号、无需打开浏览器**。
 
@@ -18,10 +21,11 @@
   - 内置本地多协议大模型引擎，开箱即用，告别任何登录墙与云端部署步骤。
   - 同时提供标准 Windows 安装程序（`Arona-Chat-*-win-x64-setup.exe`）与免安装单文件便携版（`Arona-Chat-*-win-x64-portable.exe`）。
   - 所有本地数据集中存放于 `%APPDATA%\Arona Chat\`，可在设置中一键打开目录备份。
-- **💙 常驻顶部阿罗娜 & 普拉娜动态舞台 + 趣味随机闲置动作**
-  - 顶栏精简为 **阿罗娜 / 普拉娜** 双人设随时切换，仅作用于后续回复，不篡改或破坏旧会话/历史中性消息。
-  - 对话区顶部常驻轻量动态角色舞台，真实请求生命周期优先驱动（待机 → 等待/思考 → 回复 → 完成短动作 → 待机，取消与异常独立反馈；保留阿罗娜罕用可见角色扮演/主动预览生气光环）。
-  - 空闲时按权重、冷却与互斥自然触发原创同人动画：阿罗娜趴课桌打盹（点击或按回车即可惊醒！）、喝草莓牛奶、普拉娜静坐发呆、阿罗娜与普拉娜双人互动，以及原作风格几何碎片粒子（`△` / `○` / `＋` / 菱形）瞬移；输入或发送立即打断，完整支持系统减弱动态、设置开关与后台零耗电。
+- **💙 大互动版阿罗娜 & 普拉娜动态舞台 + 趣味随机闲置动作**
+  - 顶栏精简为 **阿罗娜 / 普拉娜** 双人设随时切换，仅作用于后续回复，不篡改或破坏旧会话/历史中性消息；内置老师手绘涂鸦风默认头像（仍支持在设置中上传自定义头像）。
+  - 在 **设置 → 界面外观** 支持随时无感切换 **大互动版**（两位放大动态小人常驻对话主体区，发言气泡自然从当前角色引出）与 **原版**（顶部紧凑小窗 + 静态头像），不中断会话与流式状态。
+  - 真实请求生命周期优先驱动角色神态与光环（待机 → 等待/思考 → 回复 → 完成短动作 → 待机，取消与异常独立反馈；保留阿罗娜罕用可见角色扮演/主动预览生气光环）。
+  - 空闲时按权重、冷却与互斥自然触发原创同人动画：对话区上方安全来回跑动、阿罗娜趴课桌打盹（点击或按回车即可惊醒！）、喝草莓牛奶、普拉娜静坐发呆、阿罗娜与普拉娜双人互动，以及几何碎片粒子（`△` / `○` / `＋` / 菱形）瞬移；输入或发送立即打断，完整支持系统减弱动态、设置开关与后台零耗电。
   - 全面屏蔽闭源与开源模型的内部思考过程（同时保护 Markdown 行内与围栏中的字面 `<think>` 示例），模型切换与 Token 用量统计统一收纳至 **设置**。
 - **🌿 实用聊天进阶功能（Fork 分支、BTW 侧边聊、编辑重发与会话内搜索）**
   - **Fork 分支对话**：从任意消息向后分叉，仅复制此前上下文与附件引用生成独立新对话，原会话完全不受影响，支持来源横幅提示与一键返回原会话。
@@ -32,24 +36,27 @@
     - **云端主流 API**：OpenRouter、OpenAI（Chat Completions & Responses API）、Anthropic Claude（原生 `x-api-key`）、Google Gemini（原生 `x-goog-api-key`）、DeepSeek（V3 / R1）、通义千问（DashScope）、智谱 GLM、Moonshot（Kimi）、火山方舟（豆包）、硅基流动（SiliconFlow）、xAI（Grok）、Groq、Azure OpenAI，以及任意兼容中转站。
     - **本机离线模型**：支持桌面直连免密 **Ollama**（`127.0.0.1:11434/v1`）与 **LM Studio**（`127.0.0.1:1234/v1`）。
   - 自动补全 `/v1` 根地址路径、自动清理误粘贴的 `Bearer ` 前缀、自动隔离跨厂商不兼容字段，彻底避免 400 报错。
-- **🎨 严格遵循 BA Style Next v4.7 的桌面界面**
-  - 通栏贴边底栏配备半悬空蓝白分层图标（`会话`、`新对话`、`侧聊`、`资料库`、`附件`）与最右侧动态本地 `HH:mm` 时钟；左侧栏重构为独立悬浮半透明磨砂玻璃面板，与底部通栏严格保持安全间隙绝不相交。
-  - 官方浅天蓝几何网格底纹（仅双层斜光微动、正文静止，支持暂停与系统减弱动态）、专属 `nulla2011/bluearchive-logo` 品牌标志、右上独立 AA `.ba-quick` 斜面工具卡、30° 快捷开场任务卡、左侧导航固定仅右侧滚动的原生 `<dialog>` 设置弹窗，以及未修改上游 `ba-click-fx` 点击特效。
+- **🎨 什亭之匣双模式桌面界面与原生质感细节**
+  - 通栏贴边底栏配备 6 枚舒展排布的半悬空蓝白分层图标（`会话`、`新对话`、`日常`、`侧聊`、`资料库`、`附件`）与最右侧动态本地 `HH:mm` 时钟；左侧栏为独立悬浮半透明磨砂玻璃面板，与底部通栏严格保持安全间隙绝不相交。
+  - 主页居中保留简洁就绪卡片，快捷任务卡独立收纳至底栏 **日常** 页面；内置沉稳启动屏与 WebGL2/2D 什亭之匣转场动画、浅天蓝几何网格与什亭夜航深蓝双主题、左侧固定右侧滚动的原生 `<dialog>` 设置弹窗，以及清脆柔和的点击反馈特效。
 
 ---
 
 ## 🖼️ 界面预览
 
-### 主界面与 30° 快捷开场任务卡
-![Arona Chat 主界面](assets/screenshots/ba-next-home.png)
+### 大互动版主界面与居中就绪卡
+![Arona Chat 大互动版主界面](assets/screenshots/ba-next-home.png)
 
-### 对话工作区与多模型流式输出
+### 大互动版对话工作区与角色引出气泡
 ![Arona Chat 对话界面](assets/screenshots/ba-next-chat.png)
+
+### 独立「日常」快捷任务页
+![Arona Chat 日常任务页](assets/screenshots/ba-next-daily.png)
 
 ### 主流大模型 API 密钥一键预设与连通测试
 ![Arona Chat API 厂商设置](assets/screenshots/ba-next-providers.png)
 
-### 什亭夜航深蓝模式
+### 什亭夜航深蓝模式（普拉娜主位）
 ![Arona Chat 夜航深蓝主题](assets/screenshots/ba-next-night.png)
 
 ---
@@ -115,7 +122,7 @@ node --test tools/persona-eval/evaluate.test.mjs
 ```text
 arona-chat-open/
 ├── desktop/        # Electron 主进程、Windows DPAPI 本地后端、图标生成与 exe 打包配置
-├── frontend/       # React + Vite + BA Style Next v4.7 界面
+├── frontend/       # React 18 + TypeScript + Vite 6 + Zustand 桌面前端
 ├── backend/        # 阿罗娜/普拉娜提示词、多协议大模型适配层（兼保留可选 Cloudflare Worker 代码）
 ├── shared/         # 前后端共享 TypeScript 类型定义
 ├── tests/          # 单元测试、桌面本地后端集成测试与 Playwright 多视口验证

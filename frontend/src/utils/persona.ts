@@ -36,10 +36,10 @@ export const personaEnglishName = (value?: ChatPersona | null) =>
 
 export function previewPersonaReply(value: ChatPersona, fallback: string) {
   if (value === "plana") {
-    return "老师，普拉娜已接入。\n\n**本地预览模式（Preview Mode）：这是预设示例回复，并非模型生成。** 当前可以切换人设、模型、会话以及配置第三方 API 提供商；连接后端与真实密钥后，我会按所选人设为您协助。";
+    return "老师，普拉娜已接入。请把今天的安排交给我，我们先确认最紧急的那一项。";
   }
   if (value === "arona") {
-    return "老师，阿罗娜来啦！\n\n**本地预览模式（Preview Mode）：这是预设示例回复，并非模型生成。** 现在可以畅快体验人设切换、对话界面、资料库与 API 厂商设置啦！";
+    return "老师，阿罗娜来啦！今天想先做什么呢？我把笔记本都准备好啦！";
   }
   return fallback;
 }

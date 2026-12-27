@@ -27,11 +27,39 @@ const SettingsPanel = lazy(() => import("./components/SettingsPanel").then((m) =
 const ShareModal = lazy(() => import("./components/ShareModal").then((m) => ({ default: m.ShareModal })));
 
 type ChatRoute = { kind: "new" } | { kind: "session"; sessionId: string };
+type CurtainRequest = {
+  kind: "entry" | "persona";
+  variant: "arona" | "plana";
+  speed: number;
+  key: number;
+  onCovered?: () => void | Promise<void>;
+};
+
 const CHAT_NEW_PATH = "/chat/new";
 const SESSION_LIST_ITEM_HEIGHT = 44;
 const SESSION_LIST_ITEM_GAP = 6;
 const SESSION_LIST_ITEM_STRIDE = SESSION_LIST_ITEM_HEIGHT + SESSION_LIST_ITEM_GAP;
 const SESSION_LIST_OVERSCAN = 6;
+
+const preloadWorkspaceAssets = () =>
+  Promise.allSettled([
+    window.BAMotion?.load?.() ?? Promise.resolve(),
+    typeof document !== "undefined" && document.fonts ? document.fonts.ready : Promise.resolve(),
+    import("./components/BottomDock"),
+    import("./components/ChatSession"),
+    import("./components/ChatInputArea"),
+    import("./components/BtwDrawer"),
+  ]);
+
+const waitTwoFrames = () =>
+  Promise.race([
+    new Promise<void>((resolve) => {
+      window.requestAnimationFrame(() => {
+        window.requestAnimationFrame(() => resolve());
+      });
+    }),
+    new Promise<void>((resolve) => window.setTimeout(resolve, 160)),
+  ]);
 
 const parseChatRoute = (pathname: string): ChatRoute | null => {
   const normalized = pathname.replace(/\/+$/, "") || "/";
@@ -55,6 +83,7 @@ const parseChatRoute = (pathname: string): ChatRoute | null => {
 
 function App() {
   const [bootComplete, setBootComplete] = useState(false);
+  const [workspaceEntered, setWorkspaceEntered] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(() => window.matchMedia("(min-width: 1080px)").matches);
   const [dailyOpen, setDailyOpen] = useState(false);
@@ -67,15 +96,23 @@ function App() {
   const [sessionSearch, setSessionSearch] = useState("");
   const [renameSessionTarget, setRenameSessionTarget] = useState<{ id: string; title: string } | null>(null);
   const [renameTitleInput, setRenameTitleInput] = useState("");
-  const [curtainState, setCurtainState] = useState<{ variant: "arona" | "plana"; speed: number; key: number } | null>(
-    null,
-  );
+  const [curtainState, setCurtainState] = useState<CurtainRequest | null>(null);
   const [sessionListMetrics, setSessionListMetrics] = useState({ height: 0, scrollTop: 0 });
   const sessionListRef = useRef<HTMLDivElement | null>(null);
   const sessionListScrollTopRef = useRef(0);
   const sessionListScrollFrameRef = useRef<number | null>(null);
   const hasPlayedEntryAnimation = useRef(false);
+  const sawAuthPanelRef = useRef(false);
+  const pendingPersonaRef = useRef<ChatPersona | null>(null);
+  const preloadPromiseRef = useRef<Promise<unknown> | null>(null);
   const routeSyncReadyRef = useRef(false);
+
+  const ensurePreloaded = useCallback(() => {
+    if (!preloadPromiseRef.current) {
+      preloadPromiseRef.current = preloadWorkspaceAssets();
+    }
+    return preloadPromiseRef.current;
+  }, []);
 
   const clerk = IS_CLERK_AVAILABLE ? useAuth() : null;
   const getToken = clerk?.getToken;
@@ -501,33 +538,69 @@ function App() {
     ]);
   }, [settingsOpen, authenticated, refreshProfile, refreshUsage, refreshModels, refreshWorkspaces, refreshAiProviders, refreshAiModels]);
 
-  // Play official BA-Motion startup curtain once on workspace entry
+  // Warm BA-Motion 1.0.0 textures, fonts, and lazy workspace chunks immediately on mount.
   useEffect(() => {
-    if (!bootComplete || !authenticated || hasPlayedEntryAnimation.current) return;
+    void ensurePreloaded();
+  }, [ensurePreloaded]);
+
+  // Reset workspace entry state when signed out so subsequent login replays cleanly.
+  useEffect(() => {
+    if (authReady && !authenticated) {
+      hasPlayedEntryAnimation.current = false;
+      pendingPersonaRef.current = null;
+      setWorkspaceEntered(false);
+    }
+  }, [authReady, authenticated]);
+
+  // Play official BA-Motion 1.0.0 startup transition once on workspace entry (native 1.0s speed).
+  // Keep BootLoader / AuthPanel visible until onCovered (frame 34/35 opaque sigil cover), then
+  // reveal the preloaded main workspace underneath so startup is smooth and never rushed.
+  useEffect(() => {
+    if (!bootComplete || !authReady || !authenticated || workspaceEntered || hasPlayedEntryAnimation.current) return;
     hasPlayedEntryAnimation.current = true;
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const variant: "arona" | "plana" = selectedPersona === "plana" ? "plana" : "arona";
+    let swapped = false;
+    const revealWorkspace = async () => {
+      if (swapped) return;
+      swapped = true;
+      await ensurePreloaded();
+      setWorkspaceEntered(true);
+      await waitTwoFrames();
+    };
     setCurtainState({
-      variant: selectedPersona === "plana" ? "plana" : "arona",
-      speed: 1.3,
+      kind: "entry",
+      variant,
+      speed: 1,
       key: Date.now(),
+      onCovered: revealWorkspace,
     });
-  }, [bootComplete, authenticated, selectedPersona]);
+  }, [bootComplete, authReady, authenticated, workspaceEntered, selectedPersona, ensurePreloaded]);
 
   const handlePersonaChange = useCallback(
     (next: ChatPersona) => {
-      const prev = selectedPersona;
-      setSelectedPersona(next);
-      if (
-        prev !== next &&
-        (next === "plana" || (next === "arona" && prev === "plana")) &&
-        !window.matchMedia("(prefers-reduced-motion: reduce)").matches
-      ) {
-        setCurtainState({
-          variant: next === "plana" ? "plana" : "arona",
-          speed: 1.55,
-          key: Date.now(),
-        });
+      const currentEffective = pendingPersonaRef.current ?? selectedPersona;
+      if (currentEffective === next) return;
+      const shouldCurtain = next === "plana" || (next === "arona" && currentEffective === "plana");
+      if (!shouldCurtain) {
+        pendingPersonaRef.current = null;
+        setSelectedPersona(next);
+        return;
       }
+      pendingPersonaRef.current = next;
+      let swapped = false;
+      const applyPersona = () => {
+        if (swapped) return;
+        swapped = true;
+        pendingPersonaRef.current = null;
+        setSelectedPersona(next);
+      };
+      setCurtainState({
+        kind: "persona",
+        variant: next === "plana" ? "plana" : "arona",
+        speed: 1,
+        key: Date.now(),
+        onCovered: applyPersona,
+      });
     },
     [selectedPersona, setSelectedPersona],
   );
@@ -621,86 +694,131 @@ function App() {
     .filter(Boolean)
     .join(" ");
 
+  const renderCurtain = curtainState ? (
+    <BaTransitionCurtain
+      key={curtainState.key}
+      variant={curtainState.variant}
+      speed={curtainState.speed}
+      onCovered={curtainState.onCovered}
+      onDone={() => {
+        if (curtainState.kind === "persona") {
+          pendingPersonaRef.current = null;
+        }
+        setCurtainState(null);
+      }}
+    />
+  ) : null;
+
   if (!bootComplete || !authReady) {
     if (loadError) {
       return (
-        <div className="ba-theme ba-shell arona-app ba-motion-paused" data-ba-effects="3">
-          <BaUpstreamClickBridge enabled />
-          <div className="arona-auth-screen">
-            <div className="ba-panel arona-auth-card" style={{ textAlign: "center" }}>
-              <img src="/ba/arona-logo.jpg" alt="阿罗娜" className="arona-profile-avatar" style={{ margin: "0 auto 1rem" }} />
-              <h1 className="ba-heading" style={{ fontSize: "1.45rem" }}>初始化超时</h1>
-              <p className="ba-help" style={{ margin: "1rem 0 1.4rem" }}>{loadError}</p>
-              <div style={{ display: "flex", gap: "0.75rem", justifyContent: "center", flexWrap: "wrap" }}>
-                <button type="button" className="ba-button" onClick={() => window.location.reload()}>
-                  刷新页面
-                </button>
-                {isPreviewAvailable() ? (
-                  <button
-                    type="button"
-                    className="ba-button ba-button--secondary"
-                    onClick={() => {
-                      useStore.setState({ authReady: true, authenticated: true, previewMode: true });
-                      sessionStorage.setItem("arona-chat.preview-mode", "1");
-                      window.location.reload();
-                    }}
-                  >
-                    进入本地预览
+        <>
+          <div className="ba-theme ba-shell arona-app ba-motion-paused" data-ba-effects="3">
+            <BaUpstreamClickBridge enabled />
+            <div className="arona-auth-screen">
+              <div className="ba-panel arona-auth-card" style={{ textAlign: "center" }}>
+                <img src="/ba/arona-logo.jpg" alt="阿罗娜" className="arona-profile-avatar" style={{ margin: "0 auto 1rem" }} />
+                <h1 className="ba-heading" style={{ fontSize: "1.45rem" }}>初始化超时</h1>
+                <p className="ba-help" style={{ margin: "1rem 0 1.4rem" }}>{loadError}</p>
+                <div style={{ display: "flex", gap: "0.75rem", justifyContent: "center", flexWrap: "wrap" }}>
+                  <button type="button" className="ba-button" onClick={() => window.location.reload()}>
+                    刷新页面
                   </button>
-                ) : null}
+                  {isPreviewAvailable() ? (
+                    <button
+                      type="button"
+                      className="ba-button ba-button--secondary"
+                      onClick={() => {
+                        useStore.setState({ authReady: true, authenticated: true, previewMode: true });
+                        sessionStorage.setItem("arona-chat.preview-mode", "1");
+                        window.location.reload();
+                      }}
+                    >
+                      进入本地预览
+                    </button>
+                  ) : null}
+                </div>
               </div>
             </div>
           </div>
-        </div>
+          {renderCurtain}
+        </>
       );
     }
 
     return (
-      <div className="ba-theme ba-shell arona-app ba-motion-paused" data-ba-effects="3">
-        <BootLoader onComplete={handleBootComplete} />
-      </div>
+      <>
+        <div className="ba-theme ba-shell arona-app ba-motion-paused" data-ba-effects="3">
+          <BootLoader onComplete={handleBootComplete} preload={ensurePreloaded} />
+        </div>
+        {renderCurtain}
+      </>
     );
   }
 
   if (accessDenied) {
     return (
-      <div className="ba-theme ba-shell arona-app ba-motion-paused" data-ba-effects="3">
-        <BaUpstreamClickBridge enabled />
-        <div className="arona-auth-screen">
-          <div className="ba-panel arona-auth-card" style={{ textAlign: "center" }}>
-            <img src="/ba/arona-logo.jpg" alt="阿罗娜" className="arona-profile-avatar" style={{ margin: "0 auto 1rem" }} />
-            <h1 className="ba-heading" style={{ fontSize: "1.45rem" }}>访问受限</h1>
-            <p className="ba-help" style={{ margin: "1rem 0 1.4rem" }}>
-              {accessDeniedMessage || "当前账号不在允许访问的名单中。"}
-            </p>
-            <button
-              type="button"
-              className="ba-button"
-              onClick={async () => {
-                try {
-                  if (signOut) await signOut();
-                } catch {}
-                setAccessDenied(false);
-              }}
-            >
-              重新登录
-            </button>
+      <>
+        <div className="ba-theme ba-shell arona-app ba-motion-paused" data-ba-effects="3">
+          <BaUpstreamClickBridge enabled />
+          <div className="arona-auth-screen">
+            <div className="ba-panel arona-auth-card" style={{ textAlign: "center" }}>
+              <img src="/ba/arona-logo.jpg" alt="阿罗娜" className="arona-profile-avatar" style={{ margin: "0 auto 1rem" }} />
+              <h1 className="ba-heading" style={{ fontSize: "1.45rem" }}>访问受限</h1>
+              <p className="ba-help" style={{ margin: "1rem 0 1.4rem" }}>
+                {accessDeniedMessage || "当前账号不在允许访问的名单中。"}
+              </p>
+              <button
+                type="button"
+                className="ba-button"
+                onClick={async () => {
+                  try {
+                    if (signOut) await signOut();
+                  } catch {}
+                  setAccessDenied(false);
+                }}
+              >
+                重新登录
+              </button>
+            </div>
           </div>
+          <ToastStack toasts={toasts} dismissToast={dismissToast} />
         </div>
-        <ToastStack toasts={toasts} dismissToast={dismissToast} />
-      </div>
+        {renderCurtain}
+      </>
     );
   }
 
   if (!authenticated) {
+    sawAuthPanelRef.current = true;
     return (
-      <div className="ba-theme ba-shell arona-app" data-ba-effects="3">
-        <BaUpstreamClickBridge enabled />
-        <Suspense fallback={<BootLoader onComplete={() => {}} />}>
-          <AuthPanel loading={authLoading} onPasswordLogin={handlePasswordLogin} previewAvailable={isPreviewAvailable()} />
-        </Suspense>
-        <ToastStack toasts={toasts} dismissToast={dismissToast} />
-      </div>
+      <>
+        <div className="ba-theme ba-shell arona-app" data-ba-effects="3">
+          <BaUpstreamClickBridge enabled />
+          <Suspense fallback={<BootLoader onComplete={() => {}} />}>
+            <AuthPanel loading={authLoading} onPasswordLogin={handlePasswordLogin} previewAvailable={isPreviewAvailable()} />
+          </Suspense>
+          <ToastStack toasts={toasts} dismissToast={dismissToast} />
+        </div>
+        {renderCurtain}
+      </>
+    );
+  }
+
+  if (!workspaceEntered) {
+    return (
+      <>
+        <div className="ba-theme ba-shell arona-app ba-motion-paused" data-ba-effects="3">
+          {sawAuthPanelRef.current ? (
+            <Suspense fallback={<BootLoader onComplete={() => {}} />}>
+              <AuthPanel loading onPasswordLogin={handlePasswordLogin} previewAvailable={isPreviewAvailable()} />
+            </Suspense>
+          ) : (
+            <BootLoader onComplete={() => {}} />
+          )}
+        </div>
+        {renderCurtain}
+      </>
     );
   }
 
@@ -711,12 +829,13 @@ function App() {
   const uiMode = profile?.ui_mode === "classic" ? "classic" : "interactive";
 
   return (
-    <div data-persona={selectedPersona} data-ui-mode={uiMode} data-ba-effects="3" className={shellClassName}>
+    <>
+      <div data-persona={selectedPersona} data-ui-mode={uiMode} data-ba-effects="3" className={shellClassName}>
       <BaUpstreamClickBridge enabled />
 
       {previewMode ? (
         <div className="arona-preview-banner" role="status" aria-live="polite">
-          本地预览模式 — 示例数据 · 不会持久化至远端服务器 · 可完整体验人设切换、提供商预设与 UI 交互
+          本地预览 · 回复为预设示例，未连接模型
         </div>
       ) : null}
 
@@ -1234,17 +1353,10 @@ function App() {
         </form>
       </BaDialog>
 
-      {curtainState ? (
-        <BaTransitionCurtain
-          key={curtainState.key}
-          variant={curtainState.variant}
-          speed={curtainState.speed}
-          onDone={() => setCurtainState(null)}
-        />
-      ) : null}
-
       <ToastStack toasts={toasts} dismissToast={dismissToast} />
-    </div>
+      </div>
+      {renderCurtain}
+    </>
   );
 }
 

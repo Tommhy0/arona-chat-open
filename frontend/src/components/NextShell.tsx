@@ -7,16 +7,39 @@ import { BaDialog } from "./BaDialog";
 declare global {
   interface Window {
     BAMotion?: {
+      VERSION?: string;
+      STAGE?: { width: number; height: number };
+      timelines?: Record<
+        "arona" | "plana" | "sweep",
+        { duration: number; covered?: number; keysEnd?: number; clear: number }
+      >;
+      load?: () => Promise<unknown>;
+      isReady?: () => boolean;
+      draw?: (
+        target: HTMLCanvasElement | CanvasRenderingContext2D,
+        id: "arona" | "plana" | "sweep",
+        t: number,
+        opts?: {
+          width?: number;
+          height?: number;
+          fit?: "contain" | "cover";
+          renderer?: "webgl2" | "2d";
+          clear?: boolean;
+          trace?: boolean;
+        },
+      ) => "webgl2" | "2d" | undefined;
       play: (
-        ctx: CanvasRenderingContext2D,
+        target: HTMLCanvasElement | CanvasRenderingContext2D,
         id: "arona" | "plana" | "sweep",
         opts?: {
           speed?: number;
           fit?: "contain" | "cover";
+          renderer?: "webgl2" | "2d";
           reducedMotion?: boolean;
           onCovered?: () => void | Promise<void>;
+          onCurtain?: () => void | Promise<void>;
         },
-      ) => { cancel: () => void; finished: Promise<void> };
+      ) => { cancel: () => void; finished: Promise<"complete" | "cancelled" | "reduced"> };
       prefersReducedMotion?: () => boolean;
     };
     BAUpstreamEffects?: {
@@ -160,58 +183,93 @@ export function BaHeader({
 }
 
 /**
- * Official BA-Motion v0.8.0 startup / persona transition canvas (transitions.md).
+ * Official BA-Motion 1.0.0 (ba-frontend-style-next 4.8.0) Shittim Chest transition canvas.
+ * Uses independent arona (8 triangles, covered frame 34) and plana (11 triangles, covered frame 35)
+ * timelines, native 1.0s duration, WebGL2 linear blending with 2D fallback, and onCovered page swap.
  * Plana purple is strictly confined to this transition curtain.
  */
 export function BaTransitionCurtain({
   variant,
-  speed = 1.15,
+  speed = 1,
+  onCovered,
   onDone,
 }: {
   variant: "arona" | "plana";
   speed?: number;
+  onCovered?: () => void | Promise<void>;
   onDone: () => void;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const onCoveredRef = useRef(onCovered);
   const onDoneRef = useRef(onDone);
+  onCoveredRef.current = onCovered;
   onDoneRef.current = onDone;
 
   useEffect(() => {
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reduced || !window.BAMotion) {
-      onDoneRef.current();
-      return;
-    }
+    let cancelled = false;
+    let coveredInvoked = false;
+
+    const invokeCoveredOnce = () => {
+      if (coveredInvoked) return;
+      coveredInvoked = true;
+      return onCoveredRef.current?.();
+    };
+
     const canvas = canvasRef.current;
-    if (!canvas) {
-      onDoneRef.current();
-      return;
+    const motion = window.BAMotion;
+    if (!canvas || !motion) {
+      Promise.resolve()
+        .then(() => invokeCoveredOnce())
+        .catch(() => {})
+        .finally(() => {
+          if (!cancelled) onDoneRef.current();
+        });
+      return () => {
+        cancelled = true;
+      };
     }
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
     const resize = () => {
-      canvas.width = Math.max(1, Math.floor(window.innerWidth * dpr));
-      canvas.height = Math.max(1, Math.floor(window.innerHeight * dpr));
+      const scale = Math.min(window.devicePixelRatio || 1, 2);
+      const cw = canvas.clientWidth || window.innerWidth;
+      const ch = canvas.clientHeight || window.innerHeight;
+      canvas.width = Math.max(1, Math.round(cw * scale));
+      canvas.height = Math.max(1, Math.round(ch * scale));
     };
     resize();
-    const ctx = canvas.getContext("2d");
-    if (!ctx) {
-      onDoneRef.current();
-      return;
-    }
-    let cancelled = false;
-    const anim = window.BAMotion.play(ctx, variant, { speed, fit: "cover" });
+    window.addEventListener("resize", resize);
+
+    const anim = motion.play(canvas, variant, {
+      speed,
+      fit: "cover",
+      onCovered: () => invokeCoveredOnce(),
+    });
+
     void anim.finished
-      .catch(() => {})
+      .catch(() => {
+        // Never lose the underlying screen/persona switch if texture decode or GL fails.
+        if (!cancelled) return Promise.resolve(invokeCoveredOnce()).catch(() => {});
+      })
       .finally(() => {
         if (!cancelled) onDoneRef.current();
       });
+
     return () => {
       cancelled = true;
+      window.removeEventListener("resize", resize);
       anim.cancel();
     };
   }, [variant, speed]);
 
-  return <canvas ref={canvasRef} className="arona-motion-curtain" aria-hidden="true" />;
+  return (
+    <canvas
+      ref={canvasRef}
+      className="arona-motion-curtain"
+      data-transition-variant={variant}
+      data-transition-version={typeof window !== "undefined" ? window.BAMotion?.VERSION ?? "1.0.0" : "1.0.0"}
+      aria-hidden="true"
+    />
+  );
 }
 
 /**

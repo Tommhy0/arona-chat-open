@@ -277,13 +277,13 @@ export function BtwDrawer() {
             <div className="arona-btw-msg is-assistant is-live">
               <div className="arona-btw-msg__head">
                 <PersonaAvatar persona={btwPersona} size="sm" />
-                <span>{personaName(btwPersona)} · 回复中…</span>
+                <span>{personaName(btwPersona)}</span>
               </div>
               <div className="arona-markdown arona-btw-msg__body">
                 {btwStreamingContent ? (
                   <LazyMarkdown content={normalizeMessageMarkdown(`${btwStreamingContent} ▌`)} />
                 ) : (
-                  <span className="arona-btw-thinking">正在组织侧聊答复…</span>
+                  <span className="arona-btw-thinking" role="status">正在回复…</span>
                 )}
               </div>
             </div>

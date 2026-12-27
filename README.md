@@ -4,7 +4,10 @@ English | [简体中文](README-cn.md)
 
 ![License](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)
 ![Platform](https://img.shields.io/badge/Platform-Windows%2010%2F11%20x64-0078D6.svg)
-![UI](https://img.shields.io/badge/UI-BA%20Style%20Next%20v4.7-72DAFF.svg)
+![Electron](https://img.shields.io/badge/Electron-Desktop-47848F.svg?logo=electron&logoColor=white)
+![React](https://img.shields.io/badge/React-18-61DAFB.svg?logo=react&logoColor=111827)
+![TypeScript](https://img.shields.io/badge/TypeScript-5.6-3178C6.svg?logo=typescript&logoColor=white)
+![Vite](https://img.shields.io/badge/Vite-6-646CFF.svg?logo=vite&logoColor=white)
 
 **Arona Chat** is a standalone **Windows Desktop (`.exe`)** AI chat client inspired by the *Blue Archive* “Shittim Chest” interface. Double-click the `.exe` to launch immediately — **no web server, no browser tab, no Cloudflare deployment, and no Clerk login required**.
 
@@ -18,10 +21,11 @@ All conversations, attachments, library files, usage analytics, and API keys are
   - Zero cloud dependencies: embeds a local loopback multi-protocol LLM engine inside Electron.
   - Offers both a standard Windows Setup installer (`Arona-Chat-*-win-x64-setup.exe`) and a zero-install single-file Portable executable (`Arona-Chat-*-win-x64-portable.exe`).
   - API keys encrypted at rest with Windows DPAPI; local data stored cleanly in `%APPDATA%\Arona Chat\`.
-- **💙 Persistent Arona & Plana Companion Stage + Interactive Idle Animations**
-  - Switch cleanly between **Arona (阿罗娜)** and **Plana (普拉娜)** right from the top header without relabeling earlier replies (legacy/default messages remain cleanly neutral).
-  - A compact character stage stays gently pinned above the chat area driven by real request lifecycle (`idle → waiting/thinking → responding → success → idle`, with independent `cancelled` / `error` feedback and Arona's rare explicit-roleplay / preview-only `angry` strip).
-  - Weighted autonomous idle behaviors with cooldowns and mutex groups: Arona secretly napping on a school desk (click or press Enter to startle her awake!), Arona sipping strawberry milk, Plana sitting quietly daydreaming, Arona & Plana duo interaction, and BA-style geometric fragment particle teleportation (`△`, `○`, `＋`, diamond). Typing or sending immediately interrupts leisure animations; supports `prefers-reduced-motion`, Settings toggle, and zero background CPU when hidden.
+- **💙 Enlarged Interactive Arona & Plana Stage + Autonomous Idle Animations**
+  - Switch cleanly between **Arona (阿罗娜)** and **Plana (普拉娜)** right from the top header without relabeling earlier replies (legacy/default messages remain cleanly neutral), paired with the bundled Sensei doodle default avatar (custom upload still supported).
+  - Switch anytime in **Settings → 界面外观** between **Big Interactive Mode (大互动版)** — where enlarged Arona and Plana stand in the main workspace with live speech bubbles anchored directly above the active character — and **Classic Mode (原版)** with a compact top character bar.
+  - Real request lifecycle drives expressions & halos (`idle → waiting/thinking → responding → success → idle`, with independent `cancelled` / `error` feedback and Arona's rare explicit-roleplay / preview-only `angry` strip).
+  - Weighted autonomous idle behaviors with cooldowns and mutex groups: running back and forth safely above the composer, Arona secretly napping on a school desk (click or press Enter to startle her awake!), Arona sipping strawberry milk, Plana sitting quietly daydreaming, Arona & Plana duo interaction, and geometric fragment particle teleportation (`△`, `○`, `＋`, diamond). Typing or sending immediately interrupts leisure animations; supports `prefers-reduced-motion`, Settings toggle, and zero background CPU when hidden.
   - All internal thinking/reasoning text is strictly hidden across closed-source and open-source models while preserving literal `<think>` examples inside Markdown inline/fenced code; Token usage and active model selection live cleanly inside **Settings**.
 - **🌿 Chat-First Productivity Features (Fork, BTW Side Chat, Inline Edit & Search)**
   - **Fork (分支对话)**: Branch from any message copying only the prefix context and attachments into a new independent conversation while keeping the original session completely untouched, complete with origin banner and one-click return.
@@ -32,24 +36,27 @@ All conversations, attachments, library files, usage analytics, and API keys are
     - **Cloud APIs**: OpenRouter, OpenAI (Chat & Responses API), Anthropic Claude (native `x-api-key`), Google Gemini (native `x-goog-api-key`), DeepSeek (V3 / R1), Alibaba DashScope (Qwen), Zhipu GLM, Moonshot (Kimi), Volcengine Ark (Doubao), SiliconFlow, xAI (Grok), Groq, Azure OpenAI, plus any custom relay.
     - **Local Models**: Direct keyless connection to **Ollama** (`127.0.0.1:11434/v1`) and **LM Studio** (`127.0.0.1:1234/v1`).
   - Automatic `/v1` endpoint normalization, accidental `Bearer ` prefix stripping, and provider-safe parameter filtering (no cross-provider HTTP 400 errors).
-- **🎨 Rebuilt UI with BA Style Next v4.7**
-  - Full-width bottom action dock flush with window edges featuring raised original layered BA icons (`会话`, `新对话`, `侧聊`, `资料库`, `附件`) and a live local `HH:mm` clock on the far right, paired with an independent floating frosted-glass left sidebar that never intersects the dock.
-  - Default animated geometric sky grid (static text, pause toggle, full `prefers-reduced-motion` support), unique `nulla2011/bluearchive-logo` brand mark, standalone top-right `.ba-quick` tool plate, 30° slanted starter cards, fixed-rail native `<dialog>` Settings modal, and unmodified upstream `ba-click-fx` click feedback.
+- **🎨 Shittim Chest Desktop Interface & Dual Layout Modes**
+  - Full-width bottom action dock flush with window edges featuring 6 evenly spaced raised layered icons (`会话`, `新对话`, `日常`, `侧聊`, `资料库`, `附件`) and a live local `HH:mm` clock on the far right, paired with an independent floating frosted-glass left sidebar that never intersects the dock.
+  - Centered home ready card paired with a dedicated **Daily Tasks (`日常`)** page for 30° slanted starter task cards, calm first-launch splash + WebGL2/2D Shittim Chest transition curtains on startup and view/persona switches, fixed-rail native `<dialog>` Settings modal, and subtle click-ripple feedback.
 
 ---
 
 ## 🖼️ Screenshots
 
-### Home Workspace & 30° Starter Cards
-![Arona Chat BA Style Next Home](assets/screenshots/ba-next-home.png)
+### Big Interactive Home & Centered Ready Card
+![Arona Chat Big Interactive Home](assets/screenshots/ba-next-home.png)
 
-### Chat Workspace & Multi-Model Responses
+### Interactive Chat Workspace & Character-Anchored Bubbles
 ![Arona Chat Conversation](assets/screenshots/ba-next-chat.png)
+
+### Dedicated Daily Tasks (`日常`) Page
+![Arona Chat Daily Tasks](assets/screenshots/ba-next-daily.png)
 
 ### One-Click Mainstream LLM API Key Presets & Connection Test
 ![Arona Chat API Providers](assets/screenshots/ba-next-providers.png)
 
-### Shittim Night Navy Theme
+### Shittim Night Navy Theme (Plana Active)
 ![Arona Chat Night Navy](assets/screenshots/ba-next-night.png)
 
 ---
@@ -115,7 +122,7 @@ node --test tools/persona-eval/evaluate.test.mjs
 ```text
 arona-chat-open/
 ├── desktop/        # Electron main process, DPAPI local HTTP+SSE backend, Windows icon & builder config
-├── frontend/       # React + Vite + BA Style Next v4.7 UI
+├── frontend/       # React 18 + TypeScript + Vite 6 + Zustand desktop UI
 ├── backend/        # Shared Arona/Plana system prompts, multi-protocol LLM adapter (+ optional Cloudflare Worker)
 ├── shared/         # Shared TypeScript types
 ├── tests/          # Unit, desktop server integration, and Playwright browser tests

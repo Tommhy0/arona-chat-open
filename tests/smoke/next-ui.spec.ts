@@ -10,6 +10,7 @@ const login = async (page: Page) => {
   await page.locator('input[type="password"]').fill(process.env.NEXT_UI_TEST_PASSWORD!);
   await page.getByRole("button", { name: "进入什亭之匣终端" }).click();
   await expect(page.locator(".arona-preview-banner")).toBeVisible();
+  await expect(page.locator(".arona-preview-banner")).toContainText("回复为预设示例");
   await expect(page.locator(".arona-header")).toBeVisible();
   // Wait for official BA-Motion startup curtain to finish (if running)
   await expect(page.locator(".arona-motion-curtain")).toHaveCount(0, { timeout: 6000 });
@@ -106,12 +107,12 @@ for (const viewport of viewports) {
     expect(Math.max(...centerGaps) - Math.min(...centerGaps)).toBeLessThanOrEqual(3);
     if (viewport.width === 1440) {
       for (const gap of centerGaps) {
-        expect(gap).toBeGreaterThanOrEqual(112);
-        expect(gap).toBeLessThanOrEqual(140);
+        expect(gap).toBeGreaterThanOrEqual(150);
+        expect(gap).toBeLessThanOrEqual(170);
       }
     } else if (viewport.width === 960) {
       for (const gap of centerGaps) {
-        expect(gap).toBeGreaterThanOrEqual(90);
+        expect(gap).toBeGreaterThanOrEqual(105);
         expect(gap).toBeLessThanOrEqual(124);
       }
     } else {
@@ -131,6 +132,12 @@ for (const viewport of viewports) {
       expect(sidebarBox).not.toBeNull();
       expect(sidebarBox!.y + sidebarBox!.height).toBeLessThanOrEqual(dockBarBox!.y + 1);
       expect(sidebarBox!.x).toBeGreaterThan(0);
+
+      // Default Sensei doodle avatar renders and decodes cleanly when no custom avatar is uploaded
+      const senseiAvatar = page.locator('img.arona-sidebar__avatar[data-sensei-avatar="default"]');
+      await expect(senseiAvatar).toBeVisible();
+      const senseiNaturalWidth = await senseiAvatar.evaluate((img: HTMLImageElement) => img.naturalWidth);
+      expect(senseiNaturalWidth).toBeGreaterThanOrEqual(128);
     } else {
       await dockButtons.filter({ hasText: "会话" }).click();
       const sidebarBox = await page.locator(".arona-sidebar.is-open").boundingBox();
@@ -241,12 +248,24 @@ for (const viewport of viewports) {
     await expect(settingsButton).toBeFocused();
 
     // 8. Send chat message: interactive stage stays visible below chatlog & above composer, active bubble emanates from character, ZERO duplicate sprites in chatlog, ZERO thinking blocks
-    await page.getByRole("textbox", { name: "输入消息" }).fill("Synthetic frontend response test");
+    const prompt = "阿罗娜，帮我整理明天开会的资料，记得把下午喝草莓牛奶的时间留出来！";
+    await page.getByRole("textbox", { name: "输入消息" }).fill(prompt);
     await page.getByRole("button", { name: "发送消息" }).click();
-    await expect(page.locator(".arona-msg.is-user")).toContainText("Synthetic frontend response test");
+    await expect(page.locator(".arona-msg.is-user")).toContainText(prompt);
+    await expect(page.locator(".arona-location__title")).toHaveText(prompt);
+    for (const label of await page.locator(".arona-location > *").all()) {
+      await expect(label).toBeInViewport({ ratio: 1 });
+      const fits = await label.evaluate((el) =>
+        el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1,
+      );
+      expect(fits).toBe(true);
+    }
     await expect(page.locator(".arona-msg.is-assistant")).toBeVisible();
-    await expect(page.locator(".arona-msg.is-assistant")).toContainText(/preview|预览/i, { timeout: 15000 });
     await expect(page.getByRole("button", { name: "发送消息" })).toBeVisible({ timeout: 20000 });
+    await expect(page.locator(".arona-msg.is-assistant .arona-msg__head")).toHaveText("阿罗娜");
+    await expect(page.locator(".arona-msg.is-assistant .arona-markdown")).toContainText("阿罗娜来啦");
+    await expect(page.locator(".arona-msg.is-assistant")).not.toContainText(/gpt-4o|openai|预览|模型|tokens/i);
+    await expect(page.locator(".arona-msg__model, .arona-msg__time")).toHaveCount(0);
     await expect(page.locator('[data-interactive-stage="true"]')).toBeVisible();
     await expect(page.locator('.arona-msg-row.is-assistant[data-bubble-anchor="stage"]')).toHaveCount(1);
     const latestMsgBox = await page.locator(".arona-msg.is-assistant").last().boundingBox();
@@ -358,6 +377,7 @@ test("UI mode switch (大互动版 ↔ 原版) persists across reload and preser
   await expect(page.locator('[data-classic-stage="true"]')).toBeVisible();
   await expect(page.locator('[data-interactive-stage="true"]')).toHaveCount(0);
   await expect(page.locator('.arona-msg-row.is-assistant[data-bubble-anchor="avatar"] [data-persona-avatar="plana"]')).toBeVisible();
+  await expect(page.locator(".arona-msg.is-assistant .arona-msg__head")).toHaveText("普拉娜");
   await expect(page.locator(".arona-msg.is-user")).toContainText("普拉娜，确认上线");
   await expect(page.getByRole("radiogroup", { name: "对话人设" }).getByRole("radio", { name: "普拉娜" })).toBeChecked();
 
@@ -406,6 +426,8 @@ test("Fork branch isolation, BTW side chat isolation/quote/promote, inline user 
   await btwPanel.getByRole("button", { name: "发送侧聊消息" }).click();
   await expect(btwPanel.locator(".arona-btw-msg.is-assistant")).toHaveCount(1, { timeout: 15000 });
   await expect(btwPanel.getByRole("button", { name: "发送侧聊消息" })).toBeVisible({ timeout: 15000 });
+  await expect(btwPanel.locator(".arona-btw-msg.is-assistant .arona-btw-msg__head")).toHaveText("阿罗娜");
+  await expect(btwPanel.locator(".arona-btw-msg.is-assistant")).not.toContainText(/openrouter|预览|模型|tokens/i);
 
   // Main session still has exact 4 messages (2 user + 2 assistant)
   await expect(page.locator(".arona-msg-row")).toHaveCount(4);
@@ -521,7 +543,8 @@ test("history search, legacy default messages neutral rendering, rename dialog, 
   await expect(page.locator(".arona-location__title")).toContainText("Welcome to SCHALE Terminal");
   await expect(page.locator(".arona-msg.is-user").first()).toContainText("Hello Arona");
   await expect(page.locator(".arona-msg-row.is-assistant").first().locator('[data-persona-avatar="default"]')).toBeVisible();
-  await expect(page.locator(".arona-msg-row.is-assistant .arona-msg__author").first()).toHaveText("助手");
+  await expect(page.locator(".arona-msg-row.is-assistant .arona-msg__head")).toHaveText(["助手", "助手"]);
+  await expect(page.locator(".arona-chatlog")).not.toContainText("openrouter/auto");
   await expect(page.locator(".arona-reasoning")).toHaveCount(0);
 
   await page.locator(".arona-session-item.is-active").getByRole("button", { name: "会话操作" }).click();
@@ -628,10 +651,10 @@ test("switch Plana and Arona in one conversation without relabeling earlier repl
   await input.fill("Synthetic Plana test");
   await page.getByRole("button", { name: "发送消息" }).click();
   await expect(planaRadio).toBeDisabled();
-  await expect(page.locator(".arona-msg.is-assistant .arona-msg__author").last()).toHaveText("普拉娜");
+  await expect(page.locator(".arona-msg.is-assistant .arona-msg__head").last()).toHaveText("普拉娜");
   await expect(page.locator('.arona-msg-row.is-assistant[data-bubble-anchor="stage"]')).toHaveCount(1);
   await expect(page.getByRole("button", { name: "发送消息" })).toBeVisible({ timeout: 20000 });
-  await expect(page.locator(".arona-msg.is-assistant").last()).toContainText("并非模型生成");
+  await expect(page.locator(".arona-msg.is-assistant").last()).toContainText("普拉娜已接入");
 
   await aronaLabel.click();
   await expect(aronaRadio).toBeChecked();
@@ -640,7 +663,7 @@ test("switch Plana and Arona in one conversation without relabeling earlier repl
   await page.getByRole("button", { name: "发送消息" }).click();
   await expect(stage.locator('[data-stage-actor="primary"] [data-persona-sprite="arona"][data-sprite-mode="animated"] canvas.arona-sprite-canvas')).toBeVisible({ timeout: 5000 });
   await expect(page.getByRole("button", { name: "发送消息" })).toBeVisible({ timeout: 20000 });
-  await expect(page.locator(".arona-msg.is-assistant .arona-msg__author")).toHaveText(["普拉娜", "阿罗娜"]);
+  await expect(page.locator(".arona-msg.is-assistant .arona-msg__head")).toHaveText(["普拉娜", "阿罗娜"]);
   // Historical Plana message reverts to static Plana avatar while latest Arona reply emanates from interactive stage
   await expect(page.locator('.arona-msg-row.is-assistant [data-persona-avatar="plana"]')).toHaveCount(1);
   await expect(page.locator('.arona-msg-row.is-assistant[data-bubble-anchor="stage"]')).toHaveCount(1);
@@ -663,4 +686,88 @@ test("switch Plana and Arona in one conversation without relabeling earlier repl
   await page.reload();
   await expect(aronaRadio).toBeChecked();
   await expect(page.locator(".arona-app")).toHaveAttribute("data-persona", "arona");
+});
+
+test("shared bubbles hide model metadata and preserve references in the conversation", async ({ page }) => {
+  await page.route("**/api/share/bubble-test", (route) =>
+    route.fulfill({
+      json: {
+        title: "资料整理",
+        allow_attachments: false,
+        messages: [
+          { id: "u", role: "user", content: "请保留正文里的 GPT-4o。", created_at: 1700000000000 },
+          { id: "a", role: "assistant", persona: "plana", content: "已保留 GPT-4o。", model: "openrouter/auto", created_at: 1700000001000 },
+        ],
+      },
+    }),
+  );
+  await page.goto("/share/bubble-test");
+  await expect(page.locator(".arona-msg__head")).toHaveText(["老师", "普拉娜"]);
+  await expect(page.locator(".arona-markdown")).toHaveText(["请保留正文里的 GPT-4o。", "已保留 GPT-4o。"]);
+  await expect(page.locator(".arona-shared-main")).not.toContainText("openrouter/auto");
+});
+
+test("BA-Motion 1.0.0 (4.8.0) Shittim Chest startup and persona transitions obey onCovered, full duration, cancellation, and reduced-motion", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.route("**/*", (route) =>
+    route.request().url().startsWith("http://127.0.0.1:4317/") ? route.continue() : route.abort(),
+  );
+  await page.goto("/");
+
+  // 1. Verify BA-Motion 1.0.0 API and exact JP 1.76.0 independent Arona/Plana timelines
+  const motionMeta = await page.evaluate(() => {
+    const m = (window as unknown as { BAMotion?: { VERSION?: string; timelines?: Record<string, Record<string, number>> } }).BAMotion;
+    return m ? { version: m.VERSION, arona: m.timelines?.arona, plana: m.timelines?.plana } : null;
+  });
+  expect(motionMeta?.version).toBe("1.0.0");
+  expect(motionMeta?.arona?.duration).toBe(1);
+  expect(motionMeta?.arona?.covered).toBeCloseTo(0.566667, 5);
+  expect(motionMeta?.plana?.duration).toBe(1);
+  expect(motionMeta?.plana?.covered).toBeCloseTo(0.583333, 5);
+
+  // 2. Startup entry plays unhurried 1.0s Arona curtain over AuthPanel before revealing workspace onCovered
+  await page.locator('input[type="password"]').fill(process.env.NEXT_UI_TEST_PASSWORD!);
+  const t0 = Date.now();
+  await page.getByRole("button", { name: "进入什亭之匣终端" }).click();
+  const entryCurtain = page.locator('.arona-motion-curtain[data-transition-variant="arona"][data-transition-version="1.0.0"]');
+  await expect(entryCurtain).toBeVisible({ timeout: 2000 });
+  // Early in the transition (before frame 34), canvas is actively rendering opaque/translucent pixels
+  await page.waitForTimeout(260);
+  const earlyAlpha = await entryCurtain.evaluate((el) => {
+    const c = el as HTMLCanvasElement;
+    const ctx = c.getContext("2d");
+    if (!ctx || !c.width || !c.height) return 0;
+    const data = ctx.getImageData(0, 0, c.width, c.height).data;
+    let nonZero = 0;
+    for (let i = 3; i < data.length; i += 64) if (data[i] > 10) nonZero++;
+    return nonZero;
+  });
+  expect(earlyAlpha).toBeGreaterThan(20);
+  // Workspace mounts once covered, and curtain clears cleanly after ~1.0s (not prematurely rushed)
+  await expect(page.locator(".arona-header")).toBeVisible({ timeout: 4000 });
+  await expect(page.locator(".arona-motion-curtain")).toHaveCount(0, { timeout: 4000 });
+  expect(Date.now() - t0).toBeGreaterThanOrEqual(850);
+
+  // 3. Persona switch Arona -> Plana plays independent purple Plana curtain and swaps onCovered
+  const personaGroup = page.getByRole("radiogroup", { name: "对话人设" });
+  const planaLabel = personaGroup.locator("label").filter({ hasText: "普拉娜" });
+  const aronaLabel = personaGroup.locator("label").filter({ hasText: "阿罗娜" });
+  await planaLabel.click();
+  await expect(page.locator('.arona-motion-curtain[data-transition-variant="plana"]')).toBeVisible({ timeout: 1500 });
+  await expect(page.locator(".arona-app")).toHaveAttribute("data-persona", "plana", { timeout: 3000 });
+  await expect(page.locator(".arona-motion-curtain")).toHaveCount(0, { timeout: 4000 });
+
+  // 4. Rapid mid-flight interruption cancels Plana->Arona cleanly and lands on latest target
+  await aronaLabel.click();
+  await expect(page.locator('.arona-motion-curtain[data-transition-variant="arona"]')).toBeVisible({ timeout: 1500 });
+  await expect(page.locator(".arona-app")).toHaveAttribute("data-persona", "arona", { timeout: 3000 });
+  await expect(page.locator(".arona-motion-curtain")).toHaveCount(0, { timeout: 4000 });
+
+  // 5. Reduced motion skips animation & boot delay while still invoking onCovered once
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await planaLabel.click();
+  await expect(page.locator(".arona-app")).toHaveAttribute("data-persona", "plana", { timeout: 2000 });
+  await expect(page.locator(".arona-motion-curtain")).toHaveCount(0, { timeout: 2000 });
 });

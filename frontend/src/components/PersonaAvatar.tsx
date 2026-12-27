@@ -105,8 +105,11 @@ export function PersonaAvatar({
   );
 }
 
+export const DEFAULT_SENSEI_AVATAR_URL = "/ba-next/personas/sensei/sensei-default-avatar.png";
+
 /**
- * Neutral Sensei avatar fallback when the user has not uploaded a custom profile picture.
+ * Sensei avatar: uses user-uploaded custom profile picture when set,
+ * otherwise defaults to the bundled Sensei doodle portrait (with neutral SVG fallback on load failure).
  */
 export function SenseiAvatar({
   avatarUrl,
@@ -117,18 +120,39 @@ export function SenseiAvatar({
   alt?: string;
   className?: string;
 }) {
-  const [failed, setFailed] = useState(false);
+  const [customFailed, setCustomFailed] = useState(false);
+  const [defaultFailed, setDefaultFailed] = useState(false);
 
   useEffect(() => {
-    setFailed(false);
+    setCustomFailed(false);
   }, [avatarUrl]);
 
-  if (avatarUrl && !failed) {
-    return <img src={avatarUrl} alt={alt} className={className} onError={() => setFailed(true)} />;
+  if (avatarUrl && !customFailed) {
+    return (
+      <img
+        src={avatarUrl}
+        alt={alt}
+        className={className}
+        data-sensei-avatar="custom"
+        onError={() => setCustomFailed(true)}
+      />
+    );
+  }
+
+  if (!defaultFailed) {
+    return (
+      <img
+        src={DEFAULT_SENSEI_AVATAR_URL}
+        alt={alt}
+        className={`${className} arona-avatar--sensei`}
+        data-sensei-avatar="default"
+        onError={() => setDefaultFailed(true)}
+      />
+    );
   }
 
   return (
-    <span className={`${className} arona-avatar--sensei`} role="img" aria-label={alt}>
+    <span className={`${className} arona-avatar--sensei`} role="img" aria-label={alt} data-sensei-avatar="fallback">
       <svg viewBox="0 0 44 44" aria-hidden="true">
         <rect width="44" height="44" rx="10" fill="#2D4C72" />
         <circle cx="22" cy="17" r="6.8" fill="#EAF4FF" />

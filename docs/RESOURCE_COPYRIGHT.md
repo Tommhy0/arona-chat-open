@@ -21,6 +21,8 @@ Both character animation sets bundled under `frontend/public/ba-next/personas/` 
   - `plana-sit-strip.png` / `plana-sit-manifest.json` — original fan-drawn 6-frame quiet sitting daydream strip (`1152×208`, `192×208` per cell).
 - **Arona & Plana Duo (`frontend/public/ba-next/personas/duo/`)**:
   - `duo-interaction-strip.png` / `duo-interaction-manifest.json` — original fan-drawn 6-frame duo strawberry-milk sharing interaction strip (`1920×208`, `320×208` per cell).
+- **Sensei Default Avatar (`frontend/public/ba-next/personas/sensei/`)**:
+  - `sensei-default-avatar.png` — default user profile portrait (`256×256` PNG) displayed when no custom avatar is uploaded.
 
 The source code in this repository is distributed under the repository license. Third-party media and fan-made character artwork may be subject to separate rights or licenses and may not be covered by the repository license.
 

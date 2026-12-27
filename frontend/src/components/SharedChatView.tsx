@@ -132,17 +132,12 @@ function SharedMessageRow({ message, allowAttachments }: { message: Message; all
     window.setTimeout(() => setCopied(false), 1800);
   };
 
-  const formattedTime = message.created_at
-    ? new Date(message.created_at).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })
-    : null;
-
   return (
     <div className={`arona-msg-row ${isUser ? "is-user" : "is-assistant"}`}>
       {!isUser ? <PersonaAvatar persona={message.persona} /> : null}
       <div className={`arona-msg ${isUser ? "is-user" : "is-assistant is-bordered"}`}>
         <div className="arona-msg__head">
           <span className="arona-msg__author">{isUser ? "老师" : personaName(message.persona)}</span>
-          {formattedTime ? <span className="arona-msg__time">{formattedTime}</span> : null}
         </div>
         <div className="arona-markdown">
           <LazyMarkdown content={normalizeMessageMarkdown(displayContent)} />

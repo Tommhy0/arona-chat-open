@@ -23,7 +23,7 @@ import { normalizeMessageMarkdown } from "../utils/normalizeMarkdown";
 import { PersonaAvatar, SenseiAvatar } from "./PersonaAvatar";
 import { PersonaCompanionStage } from "./PersonaCompanionStage";
 import { PersonaInteractiveStage } from "./PersonaInteractiveStage";
-import { getPersonaPhaseCopy, resolveVisibleSessionLifecycle, toLifecycleSessionKey } from "../utils/personaLifecycle";
+import { resolveVisibleSessionLifecycle, toLifecycleSessionKey } from "../utils/personaLifecycle";
 
 export { normalizeMessageMarkdown };
 
@@ -36,21 +36,6 @@ export const truncateIncompleteMathBlocks = (text: string): string => {
     }
   }
   return text;
-};
-
-const formatMessageTime = (value: number | null | undefined): string | null => {
-  if (!Number.isFinite(value)) return null;
-  const date = new Date(Number(value));
-  if (Number.isNaN(date.getTime())) return null;
-  const now = new Date();
-  const sameDay =
-    now.getFullYear() === date.getFullYear() &&
-    now.getMonth() === date.getMonth() &&
-    now.getDate() === date.getDate();
-  const hh = String(date.getHours()).padStart(2, "0");
-  const mm = String(date.getMinutes()).padStart(2, "0");
-  if (sameDay) return `${hh}:${mm}`;
-  return `${date.getFullYear()}/${date.getMonth() + 1}/${date.getDate()} ${hh}:${mm}`;
 };
 
 const MessageAttachments = ({ attachments }: { attachments: MessageAttachment[] }) => {
@@ -163,7 +148,6 @@ const UserMessageRow = memo(
     const [copied, setCopied] = useState(false);
     const [editing, setEditing] = useState(false);
     const [editText, setEditText] = useState(message.content);
-    const messageTime = formatMessageTime(message.created_at);
 
     useEffect(() => {
       setEditText(message.content);
@@ -178,7 +162,6 @@ const UserMessageRow = memo(
         <div className="arona-msg is-user">
           <div className="arona-msg__head">
             <span className="arona-msg__author">{username}</span>
-            {messageTime ? <span className="arona-msg__time">{messageTime}</span> : null}
           </div>
           <MessageAttachments attachments={message.attachments ?? []} />
 
@@ -323,7 +306,6 @@ const AssistantMessageRow = memo(
     const [copied, setCopied] = useState(false);
     const message = group.messages[selectedIndex];
     const displayContent = useMemo(() => stripThinkingContent(message.content), [message.content]);
-    const messageTime = formatMessageTime(message.created_at);
     const canSwitchVersion = group.messages.length > 1;
     const isLatestVersion = selectedIndex >= group.messages.length - 1;
 
@@ -341,8 +323,6 @@ const AssistantMessageRow = memo(
         >
           <div className="arona-msg__head">
             <span className="arona-msg__author">{personaName(message.persona)}</span>
-            {message.model ? <span className="arona-msg__model">{message.model}</span> : null}
-            {messageTime ? <span className="arona-msg__time">{messageTime}</span> : null}
           </div>
 
           <MessageAttachments attachments={message.attachments ?? []} />
@@ -600,10 +580,6 @@ export const ChatSession = ({ onScrollYChange }: ChatSessionProps) => {
       activeStreamFailure,
       activeRecovery,
     ],
-  );
-  const lifecycleCopy = useMemo(
-    () => getPersonaPhaseCopy(visibleLifecycle.persona, visibleLifecycle.phase),
-    [visibleLifecycle.persona, visibleLifecycle.phase],
   );
 
   useEffect(() => {
@@ -915,13 +891,8 @@ export const ChatSession = ({ onScrollYChange }: ChatSessionProps) => {
               <div
                 className={`arona-msg is-assistant is-live${bubbleStyle === "none" ? " is-clean" : " is-bordered"}${isInteractiveMode ? " arona-msg--from-stage" : ""}`}
               >
-                <div className="arona-msg__head arona-msg__head--live">
-                  <div className="arona-msg__head-main">
-                    <span className="arona-msg__author">{personaName(visibleLifecycle.persona)}</span>
-                    <span className={`arona-streaming-badge is-phase-${visibleLifecycle.phase}`}>
-                      <span>{lifecycleCopy.title}</span>
-                    </span>
-                  </div>
+                <div className="arona-msg__head">
+                  <span className="arona-msg__author">{personaName(visibleLifecycle.persona)}</span>
                 </div>
 
                 {streamingDisplay ? (
@@ -929,8 +900,7 @@ export const ChatSession = ({ onScrollYChange }: ChatSessionProps) => {
                     <LazyMarkdown content={normalizeMessageMarkdown(`${streamingDisplay} ▌`)} />
                   </div>
                 ) : (
-                  <div className="arona-live-placeholder" role="status" aria-live="polite">
-                    <span>{lifecycleCopy.subtitle}</span>
+                  <div className="arona-live-placeholder" role="status" aria-label="正在回复">
                     <span className="arona-calm-dots" aria-hidden="true">
                       <i />
                       <i />
